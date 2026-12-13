@@ -8,7 +8,7 @@
 - 接手前 HEAD 90de464a15f821f3e58a534da073801d3f375ab4；最新功能 48221012a23215f7606ce50a75482a3af03cdb46。新仓库查询无 CI run；旧 run 49069073667/job 150938161840 全部步骤 success。
 - 实际下载 artifact 16656883776，ZIP SHA256 与下方记录完全一致。解包并打开 1920x1080 official-assets.png：两人上半身可见、无明显大块遮挡，衣服与牛仔裤贴图明显改善；额头发际线有条纹，眉毛很淡，皮肤偏白且平，双眼神态僵硬，手臂姿势不自然，噪声明显。Emma T 恤有图案，正式使用前应核验标记权利。仅静帧，不证明动态穿模、嘴型或真人级效果。
 - official-assets.blend SHA256 569b66a3f2e7c2e5df87f38a3f1fc3aa9ba0532446e9ebfb6c0431fbd751d670；上游包记录 SHA256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107。
-- 本次新增 scripts/mpfb_official_review.py 与 .github/workflows/mpfb-official-review.yml：只读历史 fixture 且锁定 blend 哈希，采样 6 帧、三张基线图、曝光 -0.65EV A/B、15 度手臂压力图，检查蒙皮权重、材质节点贴图打包及几何。位移和权重不等于无穿模。未验证测试实际运行，需查询本 CL 的 push CI。跨仓库 Actions 下载若默认 token 权限不足，可由所有者配置只读 HISTORICAL_ARTIFACT_READ_TOKEN（仅旧仓库 Actions read）；不能复制旧凭据。旧迁移工作流的隐式当前仓库下载依赖尚未统一修复。
+- 本次新增 scripts/mpfb_official_review.py 与 .github/workflows/mpfb-official-review.yml：只读历史 fixture 且锁定 blend 哈希，采样 6 帧、三张基线图、曝光 -0.65EV A/B、15 度手臂压力图，检查蒙皮权重、材质节点贴图打包及几何。位移和权重不等于无穿模。功能 CL 1307f9fc2e5d2dbd9c11c5760bc24f2208defcb7 已提交；新仓库 push CI [49093647642](https://github.com/trade3403/3dvideo/actions/runs/49093647642)，job 151015571509，最近查询 in_progress（checkout 成功，安装 Blender 进行中），尚未取得诊断结果，不重复触发。跨仓库 Actions 下载若默认 token 权限不足，可由所有者配置只读 HISTORICAL_ARTIFACT_READ_TOKEN（仅旧仓库 Actions read）；不能复制旧凭据。旧迁移工作流的隐式当前仓库下载依赖尚未统一修复。
 - 下一步分析本次诊断报告和实际图片；优先使用 MPFB 官方眼睛/眉睫和材质，处理发际线和服装动态；再制作 185 帧四分片对话。公开 Runner 限有界研发，不做正式生产。
 
 ## 总目标与需求
