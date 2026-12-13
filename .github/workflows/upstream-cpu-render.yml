@@ -11,7 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - run: sudo apt-get update && sudo apt-get install -y blender ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y blender ffmpeg python3-numpy
+      - name: Verify Blender Python dependency
+        run: blender -b --python-exit-code 1 --python-expr 'import numpy; print(numpy.__version__)'
       - name: Fetch pinned source and licensed test model
         run: |
           mkdir -p output
