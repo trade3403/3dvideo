@@ -2,6 +2,11 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第十轮：下颌联动闭唇校正（2026-12-13）
+- 49102975062、49103031825 全部 success；最新 artifact 16671139579，SHA256 f6cc536baf849a5b7707649c64757926a1d3e89c4e6adaf809df8bc1da67b2c6。实际日志报告两人1972顶点受影响，最大位移 .0359284，最差帧49/114，mouthClose=1、jawOpen=.02；诊断非修复。前轮重复触发因查询延迟，两个均成功，不再重复。
+- 从成功 job 151045265513 日志取得官网校验清单实际哈希 8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09，写入 Git lock，缓存仍校验，不再依赖官网实时访问。此修改也可能触发既有刚性牙齿回归。
+- 新增 mpfb_lip_corrective.py 及 workflow，使用原 mouthClose delta 的负向补偿驱动，jaw .02 到 .35 smoothstep 门控（实验参数，非解剖验收），不改原键或动作；185帧比较原始/临时 mute/校正几何，误差<1e-4，驱动及源动画漂移<1e-5，无 mouthClose 帧几何不变，双人静帧 A/B。未校正舌头/牙齿烘焙与眉睫的关联形变，未检查碰撞和闭唇接触，需视觉及音视频验收。先跑CI，再决定进一步校正或双人视频。
+ 
 ## 第九轮：双 CI 通过及闭嘴唇形诊断（2026-12-13）
 - Run 49101933606/job 151041819048 success；Blender缓存 action、下载前轮场景、语法检查、185帧刚性牙齿拟合及产物上传全部 success。artifact 16670892465（52,815,656 bytes，SHA256 29de40880f7cdbed7ae0d2484d6de530a5697b11578ad2745cbe8aa6fd2d0207），oral-rigid.blend SHA256 37eff54610f2d67b25109aa1e2f87136b1845cea132ecdc92184845228f64048。report diagnostic_pass=true；Alex/Emma各33个牙齿连通组件、185帧烘焙；最大边长相对误差0.0004454/0.0005064，最大拟合位置误差2.9842e-7/3.0703e-7，源动画漂移0，均通过既定阈值。
 - Run 49101880143/job 151041647600 success；眉睫驱动、发际线清理及185帧回归全部 success。artifact 16671550507（47,832,504 bytes，SHA256 ccbfbc88c7d38c7d94d250645483d2d6f0465cbbd59ce5548bb23d7134e42cbf），face-follow.blend SHA256 1ff8f9d5d3214f27812f56383c22d48be2d610a0523e3491756e92cc17ee36e5。两角色眉毛/睫毛driver最大误差<=7.4506e-9，无invalid drivers，源动画漂移0；Alex/Emma眨眼睫毛世界位移0.0155207/0.0146485。实际查看PNG，发际线旧附件清理有效，闭眼睫毛跟随可见。

@@ -1,0 +1,36 @@
+name: MPFB jaw-dependent lip corrective
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-lip-corrective.yml'
+      - 'scripts/mpfb_lip_corrective.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_lip_corrective.py
+      - uses: ./.github/actions/cached-mpfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-oral-rigid
+          run-id: 49101933606
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          echo '37eff54610f2d67b25109aa1e2f87136b1845cea132ecdc92184845228f64048  previous/oral-rigid.blend' | sha256sum -c
+          blender -b previous/oral-rigid.blend --python-exit-code 1 --python scripts/mpfb_lip_corrective.py
+          test -s output/report.json
+          test -s output/lip-corrective.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-lip-corrective
+          path: output/
+          if-no-files-found: warn
