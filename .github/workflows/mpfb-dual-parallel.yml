@@ -1,0 +1,105 @@
+name: MPFB dual four runner bounded benchmark
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-dual-parallel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 12}
+          - {id: shard1, start: 13, end: 24}
+          - {id: shard2, start: 25, end: 36}
+          - {id: shard3, start: 37, end: 48}
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Render assigned frames
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: |
+          mkdir -p frames
+          cat > /tmp/render.py <<'PY'
+          import bpy, os, time, json
+          s=bpy.context.scene
+          start,end=int(os.environ['START']),int(os.environ['END'])
+          t=time.time()
+          for f in range(start,end+1):
+              s.frame_set(f)
+              s.render.filepath=os.path.abspath('frames/frame_%04d.png'%f)
+              bpy.ops.render.render(write_still=True)
+          finish=time.time()
+          with open('frames/timing-'+os.environ['SHARD']+'.json','w') as out:
+              json.dump(dict(start=t,end=finish,seconds=finish-t,first=start,last=end),out)
+          PY
+          blender -b previous/face1.blend --python-exit-code 1 --python /tmp/render.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          if-no-files-found: error
+  verify:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Validate and assemble
+        run: |
+          mkdir -p output/frames
+          python - <<'PY'
+          import pathlib,json,shutil
+          root=pathlib.Path('inputs')
+          expected={f'frame_{i:04d}.png' for i in range(1,49)}
+          seen=set(); times=[]
+          for i in range(4):
+              d=root/f'frames-shard{i}'
+              files=list(d.glob('*.png'))
+              assert {p.name for p in files}=={f'frame_{f:04d}.png' for f in range(i*12+1,i*12+13)}
+              for p in files:
+                  assert p.name not in seen and p.stat().st_size>0
+                  seen.add(p.name); shutil.copy2(p,'output/frames/'+p.name)
+              times.append(json.loads((d/f'timing-shard{i}.json').read_text()))
+          assert seen==expected
+          baseline=json.loads(pathlib.Path('previous/render.json').read_text())['seconds']*48/185
+          span=max(t['end'] for t in times)-min(t['start'] for t in times)
+          report=dict(frames=len(seen),serial_seconds=baseline,parallel_render_span_seconds=span,historical_speedup=baseline/span,baseline_note='48-frame extrapolation from previous 185-frame run; not a measured serial control',shard_timings=times)
+          pathlib.Path('output/report.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          PY
+          # This bounded benchmark renders the first 48 frames of the existing scene.
+          ffmpeg -v error -framerate 24 -i output/frames/frame_%04d.png -i previous/dialogue.wav -c:v libx264 -pix_fmt yuv420p -c:a aac -t 2 -shortest output/parallel.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 output/parallel.mp4)" = 48
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpfb-dual-parallel
+          path: |
+            output/report.json
+            output/parallel.mp4
+          if-no-files-found: error
