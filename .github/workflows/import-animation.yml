@@ -17,13 +17,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ secrets.MIGRATION_TOKEN }}
       - name: Import pinned source history
         shell: bash
         run: |
           set -euo pipefail
           branch=experiment/3d-cpu-render
           expected=00cfdbe1c48d324d745bdc7a145f7cf94d7d19de
-          git fetch --no-tags https://github.com/trade3403/english-video.git "refs/heads/$branch"
+          git -c http.https://github.com/.extraheader= fetch --no-tags https://github.com/trade3403/english-video.git "refs/heads/$branch"
           test "$(git rev-parse FETCH_HEAD)" = "$expected"
           git fsck --connectivity-only "$expected"
           git show HEAD:LICENSE > "$RUNNER_TEMP/owner-license"
