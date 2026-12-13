@@ -45,6 +45,48 @@ for f in range(1,186):
     for role,(body,rig,bone,teeth,tongue) in items.items():
         g=[geom(o) for o in (body,teeth,tongue)]
         baseline[f][role]=(g,contacts(g),expr(body),bone.matrix_basis.copy(),anchor(rig,bone))
+# Alex's rigid teeth use a separate baked world-space armature.
+# Preserve the 33 island bone actions and transform the entire dental
+# rig AND mesh by the same head delta via a shared parent.
+body,rig,bone,teeth,tongue=items["Alex"]
+dental=next(m.object for m in teeth.modifiers if m.type=="ARMATURE")
+assert dental!=rig and teeth.parent is None and dental.parent is None
+assert len(dental.pose.bones)==33
+assert not teeth.animation_data or not teeth.animation_data.action
+# Original object transforms are expected to be constant; bone actions
+# remain untouched. Compensate the original head motion at every frame
+# using an animated intermediate object, not per-island shape baking.
+update(1)
+mesh_world=teeth.matrix_world.copy();rig_world=dental.matrix_world.copy()
+for f in range(1,186):
+    update(f)
+    for obj,mat in ((teeth,mesh_world),(dental,rig_world)):
+        assert max(abs(obj.matrix_world[i][j]-mat[i][j]) for i in range(4) for j in range(4))<1e-6
+carrier=bpy.data.objects.new("Alex.TeethHeadCarrier",None);s.collection.objects.link(carrier)
+carrier.parent=rig;carrier.parent_type="BONE";carrier.parent_bone=bone.name
+carrier.matrix_parent_inverse=Matrix.Identity(4)
+carrier.rotation_mode="QUATERNION"
+for obj,mat in ((teeth,mesh_world),(dental,rig_world)):
+    obj.parent=carrier;obj.matrix_parent_inverse=Matrix.Identity(4);obj.matrix_basis=mat
+previous_q=None
+for f in range(1,186):
+    update(f)
+    inv=baseline[f]["Alex"][4].inverted()
+    carrier.matrix_basis=inv
+    q=carrier.rotation_quaternion.copy()
+    if previous_q is not None and q.dot(previous_q)<0:
+        q.negate();carrier.rotation_quaternion=q
+    previous_q=q.copy()
+    for prop in ("location","rotation_quaternion","scale"):
+        carrier.keyframe_insert(data_path=prop,frame=f)
+migration_error=0.
+for f in range(1,186):
+    update(f);p,t=geom(teeth);old=baseline[f]["Alex"][0][1]
+    assert t==old[1]
+    migration_error=max(migration_error,float(np.linalg.norm(p-old[0],axis=1).max()))
+print("ALEX_TEETH_CARRIER",json.dumps({"migration_error":migration_error,"island_bones":len(dental.pose.bones)}))
+assert migration_error<1e-5
+report["alex_teeth_carrier_migration_error"]=migration_error
 for role,(body,rig,bone,teeth,tongue) in items.items():
     if rig.animation_data and rig.animation_data.action:
         rig.animation_data.action=rig.animation_data.action.copy()
