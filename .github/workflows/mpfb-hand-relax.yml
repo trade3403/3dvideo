@@ -1,0 +1,42 @@
+name: MPFB bounded outer hand relaxation
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-hand-relax.yml'
+      - 'scripts/mpfb_hand_relax.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_hand_relax.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify clean scene and multicamera regression report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16697709351 8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6 previous
+          fetch 16700356667 ae800de8b550fd681d10da8b3ad1b37c1118d95efcb52a051520b98c0918ce82 preview
+          echo 'f6134ba4c77e4646c0202377428f549b75b4d97dcf0bc12441c428583cf3a6cf  previous/clean-coverage.blend' | sha256sum -c
+      - run: |
+          blender -b previous/clean-coverage.blend --python-exit-code 1 --python scripts/mpfb_hand_relax.py
+          test -s output/hand-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==369 and r["closeup_checks"]==113 and len(r["renders"])==8'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-hand-relax
+          path: output/
+          if-no-files-found: warn
