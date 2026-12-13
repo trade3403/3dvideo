@@ -7,7 +7,7 @@
 - 新增眼球/眉毛/睫毛每人 1064/124/250 顶点，共 2876；无无权重顶点，旧12眼部组件隐藏；眉睫512贴图已打包。Alex jaw 峰值 frame23=.499、blink frame21=1；Emma jaw frame129=.5524、blink frame110=.9438；对方 jaw 均 .03。Emma 长发371/3239顶点权重和偏差>.05，max1.63136，无非变形骨骼组，不等于实际变形错误。未测试动态穿模及音频同步。
 - 视觉观察：官方蓝色眼球比旧程序眼睛自然；嘴腔黑且细节不足；两人额头均有条纹发际线，眉睫形态跟随未验证；仍非成片人物。保留官方眼球，暂不修改长发权重。
 - 新增 scripts/mpfb_face_follow.py 与 .github/workflows/mpfb-face-follow.yml：对全部可渲染附件做名称/父级/材质清单，明确旧程序 hair cap/strands/brow 残留才隐藏；每人 hair-before/clean/off 对照定位条纹来源，不假定必为旧发型。复用 MPFB ClothesService.fit_clothes_to_human 在独立参考网格上重拟合活跃表情，构造眉睫 shape key 位移及驱动，检查185帧驱动误差、眨眼峰值实际顶点位移。需真实 CI 及视觉复核，未声称无穿模。候选阶段，未开始185帧视频渲染。
-- 下一步查询此次 CL 的 push CI；失败分析日志修复，成功下载对比图、核实发际线原因与睫毛跟随，再做口腔及发型优化，进入四分片对话。
+- 功能 CL 4c0c62e5d03f5fdeab23ca642b8ed9adfee89f69 已提交；push CI [49096375380](https://github.com/trade3403/3dvideo/actions/runs/49096375380)，job 151024215265，最近查询 in_progress，尚无最终产物。不重复触发。下一步查询该 run；失败分析日志修复，成功下载对比图、核实发际线原因与睫毛跟随，再做口腔及发型优化，进入四分片对话。
 
 ## 第二轮诊断与人物面部优化（2026-12-13）
 - Run 49093647642/job 151015571509 全步骤 success；artifact 16668010450，3322868 bytes，SHA256 32e3c7eb69a3ed5f60f52f84cc8802de97eedc443201506983f4bb3742a60949，已下载核验并打开全部五张 960x540 图及 JSON。跨仓库读取历史产物成功。
