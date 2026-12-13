@@ -31,11 +31,12 @@ jobs:
           import bpy
           sys.path.insert(0, os.path.abspath("studio"))
           import render_blender as upstream
-          original = upstream.configure_render
-          upstream.enable_gpu = lambda: None
           def configure(args):
-              original(args)
               s = bpy.context.scene
+              s.render.engine = "CYCLES"
+              s.render.resolution_x, s.render.resolution_y = (1920,1080) if args.aspect == "16x9" else (1080,1920)
+              s.render.fps = args.fps
+              s.cycles.samples = args.samples
               s.cycles.device = "CPU"
               s.cycles.use_denoising = True
               s.render.resolution_percentage = 25
