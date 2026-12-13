@@ -1,0 +1,136 @@
+name: Talking character integration
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/talking-character.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: english-speech-face
+          run-id: 49048566600
+          github-token: ${{ github.token }}
+          path: speech
+      - name: Fetch pinned upstream face adapter
+        run: |
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          mkdir -p output
+          cp animator/LICENSE output/animator-LICENSE.txt
+          cp speech/voice.wav speech/face.json output/
+      - name: Build original facial integration fixture
+        run: |
+          cat > build.py <<'PY'
+          import bpy, math
+          from mathutils import Vector
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          def sphere(name,loc,scale,color):
+              bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,location=loc)
+              o=bpy.context.object
+              o.name=name
+              o.scale=scale
+              m=bpy.data.materials.new(name)
+              m.use_nodes=True
+              m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value=(*color,1)
+              o.data.materials.append(m)
+              for p in o.data.polygons: p.use_smooth=True
+              return o
+          sphere("Head",(0,0,1.65),(.65,.48,.76),(.72,.39,.22))
+          sphere("Body",(0,0,.55),(.77,.42,.7),(.08,.25,.48))
+          for x in [-.24,.24]:
+              sphere("Eye",(x,-.43,1.87),(.15,.09,.16),(.95,.95,.95))
+              sphere("Pupil",(x,-.51,1.87),(.065,.035,.085),(.025,.025,.025))
+          sphere("Nose",(0,-.48,1.66),(.10,.12,.12),(.72,.39,.22))
+          mouth=sphere("Mouth",(0,-.465,1.40),(.23,.09,.055),(.045,.008,.012))
+          mouth.shape_key_add(name="Basis")
+          for name,sy,sz in [("jawOpen",1,4),("mouthClose",1,.12),("mouthPucker",.5,1.6),("mouthFunnel",.7,2.5)]:
+              k=mouth.shape_key_add(name=name)
+              for v in k.data:
+                  v.co.x*=sy
+                  v.co.z*=sz
+          s=bpy.context.scene
+          s.render.engine="CYCLES"
+          s.cycles.device="CPU"
+          s.cycles.samples=4
+          s.cycles.use_denoising=True
+          s.render.resolution_x=640
+          s.render.resolution_y=360
+          s.render.resolution_percentage=100
+          s.render.fps=24
+          s.render.image_settings.file_format="PNG"
+          s.world=bpy.data.worlds.new("World")
+          s.world.use_nodes=True
+          s.world.node_tree.nodes["Background"].inputs[0].default_value=(.22,.28,.4,1)
+          bpy.ops.object.camera_add(location=(0,-6,1.7))
+          c=bpy.context.object
+          c.rotation_euler=(Vector((0,0,1.35))-c.location).to_track_quat("-Z","Y").to_euler()
+          c.data.type="ORTHO"
+          c.data.ortho_scale=3.8
+          s.camera=c
+          bpy.ops.object.light_add(type="AREA",location=(1,-3,4))
+          bpy.context.object.data.energy=450
+          bpy.context.object.data.shape="DISK"
+          bpy.context.object.data.size=4
+          bpy.context.object.rotation_euler=(Vector((0,0,1.5))-bpy.context.object.location).to_track_quat("-Z","Y").to_euler()
+          bpy.ops.wm.save_as_mainfile(filepath=__import__("os").path.abspath("output/base.blend"))
+          PY
+          blender -b --python-exit-code 1 --python build.py
+      - name: Apply upstream face curves
+        run: |
+          script=$(find animator -name apply_face_curves.py -type f -print -quit)
+          test -n "$script"
+          blender -b output/base.blend --python-exit-code 1 --python "$script" -- --curves output/face.json --mesh Mouth --start-frame 10 --set-range --save output/talking.blend --report output/mapping.json
+      - name: Verify evaluated shape keys and render
+        run: |
+          cat > render.py <<'PY'
+          import bpy,json,os,time
+          s=bpy.context.scene
+          r=json.load(open("output/mapping.json"))
+          assert r["keys_written"]>0
+          assert len(r["meshes"]["Mouth"]["mapped"])>=2
+          keys=bpy.data.objects["Mouth"].data.shape_keys.key_blocks
+          vals=[]
+          for f in range(s.frame_start,s.frame_end+1):
+              s.frame_set(f)
+              vals.append(float(keys["jawOpen"].value))
+          assert max(vals)-min(vals)>.05
+          t=time.monotonic()
+          s.render.filepath=os.path.abspath("output/frame_")
+          bpy.ops.render.render(animation=True)
+          json.dump(dict(first=s.frame_start,last=s.frame_end,fps=s.render.fps,audio_delay=(r["start_frame"]-s.frame_start)/s.render.fps,jaw_range=[min(vals),max(vals)],seconds=time.monotonic()-t),open("output/render.json","w"),indent=2)
+          PY
+          blender -b output/talking.blend --python-exit-code 1 --python render.py
+      - name: Mux audio at verified timeline offset
+        run: |
+          python - <<'PY'
+          import json,subprocess
+          r=json.load(open("output/render.json"))
+          delay=round(r["audio_delay"]*1000)
+          assert delay>=0
+          subprocess.run(["ffmpeg","-v","error","-framerate",str(r["fps"]),"-pattern_type","glob","-i","output/frame_*.png","-i","output/voice.wav","-af",f"adelay={delay}:all=1,apad","-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-shortest","output/talking.mp4"],check=True)
+          v=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json","output/talking.mp4"]))
+          video=next(s for s in v["streams"] if s["codec_type"]=="video")
+          audio=next(s for s in v["streams"] if s["codec_type"]=="audio")
+          assert int(video["nb_frames"])==r["last"]-r["first"]+1
+          assert abs(float(video["duration"])-float(audio["duration"]))<.15
+          json.dump(v,open("output/video.json","w"),indent=2)
+          print(r)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: talking-character
+          path: |
+            output/*.mp4
+            output/*.wav
+            output/*.json
+            output/*.blend
+            output/*.txt
