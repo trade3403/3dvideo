@@ -2,6 +2,10 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第二阶段 / 第二十二轮复修：求值对象变量覆盖（2026-12-13）
+- Run 49130246953/job 151131401043 completed/failure；语法、缓存双命中、固定场景哈希核验均成功。实际 Blender 在 geom(o,True) 的 finally 抛出 AttributeError: 'numpy.ndarray' object has no attribute 'to_mesh_clear'。上轮新增网格边数组覆盖了求值对象 e；首次资产基准提取失败，尚未验证原三角化假设。失败占位报告 artifact 16682607877 / 222 bytes / SHA256 f6acc5702790a97a70f0c80d99b8ef493dadec6ff1f8bcba84dc8c6ac20e3660，不是有效动态检测报告。
+- 仅修复 geom：分别命名 evaluated、mesh、mesh_edges；finally 始终对原求值对象释放临时网格，并断言边数组为非空 Nx2。保留原185帧、拓扑、BVH、边长与渲染检查，未修改模型、权重或动作。复用同一工作流和缓存；推送后查询CI，未视觉验收，不提前进入下一轮。
+
 ## 第二阶段 / 第二十二轮修复：区分网格拓扑与逐帧三角化（2026-12-13）
 - Run 49129699194/job 151129647593 completed/failure；Python编译、Blender及MPFB缓存双命中、固定ZIP核验成功，实际 head-gesture.blend SHA256 2794e1f4c707e93bea8e4e5d1d8982397ef0e0db3b986bd582f34b490f36fa39。脚本第46行 `np.array_equal(t,rt) and p.shape==ref.shape` 断言失败，未输出报告或图片；具体对象、帧及是否真实拓扑变化尚未知。
 - 修复 scripts/mpfb_garment_hair_review.py：严格验证求值顶点数量、多边形有序顶点连接、实际网格边；允许逐帧原生三角化改变并单独计数，BVH使用当帧三角面，持续接触改用稳定多边形ID及(多边形,三角顶点集合)身份；边长比改用实际网格边而非三角化对角线。若真实拓扑不一致仍失败，写出对象/帧/差异，分角色保存报告。三角化变化是待CI验证的假设，非已证实根因；接触数量可能受三角化影响，未改源模型、权重或动作。复用原工作流和缓存，仅一次修复push；未独立视觉验收。待CI结果，不提前进入下一轮。

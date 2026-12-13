@@ -12,20 +12,23 @@ assert source["diagnostic_pass"]
 def update(f):
     s.frame_set(f);bpy.context.view_layer.update()
 def geom(o, topology=False):
-    e=o.evaluated_get(bpy.context.evaluated_depsgraph_get());m=e.to_mesh()
+    evaluated=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh=evaluated.to_mesh()
     try:
-        m.calc_loop_triangles()
-        p=np.array([tuple(e.matrix_world@v.co) for v in m.vertices])
-        t=np.array([tuple(x.vertices) for x in m.loop_triangles],dtype=np.int64)
+        mesh.calc_loop_triangles()
+        p=np.array([tuple(evaluated.matrix_world@v.co) for v in mesh.vertices])
+        t=np.array([tuple(x.vertices) for x in mesh.loop_triangles],dtype=np.int64)
         assert len(p) and len(t) and np.isfinite(p).all()
         if topology:
-            polygons=tuple(tuple(poly.vertices) for poly in m.polygons)
-            tri_poly=np.array([tri.polygon_index for tri in m.loop_triangles],dtype=np.int64)
-            e=np.array([tuple(edge.vertices) for edge in m.edges],dtype=np.int64)
-            e=np.unique(np.sort(e,axis=1),axis=0)
-            return p,t,polygons,tri_poly,e
+            polygons=tuple(tuple(poly.vertices) for poly in mesh.polygons)
+            tri_poly=np.array([tri.polygon_index for tri in mesh.loop_triangles],dtype=np.int64)
+            mesh_edges=np.array([tuple(edge.vertices) for edge in mesh.edges],dtype=np.int64)
+            assert mesh_edges.ndim==2 and mesh_edges.shape[1]==2 and len(mesh_edges)
+            mesh_edges=np.unique(np.sort(mesh_edges,axis=1),axis=0)
+            return p,t,polygons,tri_poly,mesh_edges
         return p,t
-    finally:e.to_mesh_clear()
+    finally:
+        evaluated.to_mesh_clear()
 def tree(p,t):
     return BVHTree.FromPolygons([Vector(v) for v in p],t.tolist(),all_triangles=True,epsilon=0)
 def tri_keys(t,tri_poly):
