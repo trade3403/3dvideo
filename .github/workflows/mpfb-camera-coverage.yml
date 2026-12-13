@@ -1,0 +1,42 @@
+name: MPFB dialogue camera coverage candidate
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-camera-coverage.yml'
+      - 'scripts/mpfb_camera_coverage.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_camera_coverage.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify integrated scene and dialogue timeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16694948397 2dc13c5077e2566edf35fbe137cf8f5bcbd2748ce771677c2b026fac6b1d5862 previous
+          fetch 16696054515 0ea1874c4157ab18355d01f9e5b14fbb1f78533afeaae201fb99a01ecf7f9fe0 preview
+          echo '96815355fbda2b0af9ffe635bcabf21226976bdabda1ae04c15dee6a7cdd4850  previous/interaction-candidate.blend' | sha256sum -c
+      - run: |
+          blender -b previous/interaction-candidate.blend --python-exit-code 1 --python scripts/mpfb_camera_coverage.py
+          test -s output/coverage-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["frames"])==185 and r["reload_camera_checks"]==185 and len(r["renders"])==6'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-camera-coverage
+          path: output/
+          if-no-files-found: warn
