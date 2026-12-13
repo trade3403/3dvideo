@@ -1,0 +1,119 @@
+name: MPFB eye scale repair
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-eye-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-accessory-review
+          run-id: 49057302398
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          mkdir -p output
+          cat > eyes.py <<'PY'
+          import bpy, json, os
+          from mathutils import Vector, Matrix
+          s=bpy.context.scene
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          bodies=[bpy.data.objects[n] for n in ("Alex","Emma")]
+          def bounds(o):
+              e=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              p=[e.matrix_world @ v.co for v in e.data.vertices]
+              return Vector(tuple(min(v[i] for v in p) for i in range(3))),Vector(tuple(max(v[i] for v in p) for i in range(3)))
+          for o in list(s.objects):
+              if o.name.lower().startswith(("sclera","iris","pupil")):
+                  bpy.data.objects.remove(o,do_unlink=True)
+          def material(name,c):
+              m=bpy.data.materials.new(name)
+              m.use_nodes=True
+              p=m.node_tree.nodes.get("Principled BSDF")
+              p.inputs["Base Color"].default_value=(*c,1)
+              p.inputs["Roughness"].default_value=.28
+              return m
+          mats=[material("Eye white",(.78,.75,.70)),material("Brown iris",(.12,.065,.025)),material("Pupil black",(.005,.004,.003))]
+          records=[]
+          created=[]
+          for body in bodies:
+              rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
+              bones=[b for b in rig.pose.bones if "eye" in b.name.lower() and not any(x in b.name.lower() for x in ("lid","brow","target","ctrl"))]
+              assert len(bones)==2
+              lo,hi=bounds(body)
+              h=hi.z-lo.z
+              radius=h*.007
+              for bone in bones:
+                  c=rig.matrix_world @ bone.head
+                  assert lo.x<c.x<hi.x and hi.z-.19*h<c.z<hi.z+.02*h
+                  for i,(name,offset,scale) in enumerate([("Sclera",0,(1,1,1)),("Iris",.91,(.43,.16,.43)),("Pupil",1.06,(.21,.07,.21))]):
+                      loc=c+Vector((0,-offset*radius,0))
+                      bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,location=loc)
+                      o=bpy.context.object
+                      o.name=body.name+"_"+name+"_"+bone.name
+                      for v in o.data.vertices:
+                          v.co=Vector(tuple(v.co[j]*scale[j]*radius for j in range(3)))
+                      o.data.update()
+                      o.data.materials.append(mats[i])
+                      for p in o.data.polygons: p.use_smooth=True
+                      bpy.context.view_layer.update()
+                      before=bounds(o)
+                      world=o.matrix_world.copy()
+                      o.parent=rig
+                      o.parent_type="BONE"
+                      o.parent_bone=bone.name
+                      o.matrix_parent_inverse=Matrix.Identity(4)
+                      bpy.context.view_layer.update()
+                      o.matrix_world=world
+                      bpy.context.view_layer.update()
+                      after=bounds(o)
+                      error=max((a-b).length for a,b in zip(before,after))
+                      assert error<radius*.01,(o.name,error)
+                      assert max(after[1]-after[0])<radius*2.1
+                      created.append((o,radius))
+                      records.append(dict(name=o.name,radius=radius,world_error=error,dimensions=list(after[1]-after[0])))
+          assert len(created)==12
+          for f in [1,13,48,185]:
+              s.frame_set(f)
+              bpy.context.view_layer.update()
+              for o,r in created:
+                  lo,hi=bounds(o)
+                  assert max(hi-lo)<r*2.2,(f,o.name,list(hi-lo))
+          s.frame_set(13)
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          s.render.filepath=os.path.abspath("output/dual-eyes.png")
+          bpy.ops.render.render(write_still=True)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/eyes-repaired.blend"))
+          cam=s.camera
+          for body in bodies:
+              lo,hi=bounds(body)
+              h=hi.z-lo.z
+              target=Vector(((lo.x+hi.x)/2,(lo.y+hi.y)/2,hi.z-.075*h))
+              cam.location=target+Vector((0,-h*2,0))
+              cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+              cam.data.ortho_scale=h*.20
+              s.render.resolution_x=640
+              s.render.resolution_y=640
+              s.render.filepath=os.path.abspath("output/"+body.name+"-eyes.png")
+              bpy.ops.render.render(write_still=True)
+          json.dump(records,open("output/eye-audit.json","w"),indent=2)
+          print("EYE_AUDIT",json.dumps(records))
+          PY
+          blender -b previous/accessories-review.blend --python-exit-code 1 --python eyes.py
+          test -s output/dual-eyes.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-eye-repair
+          path: output/
+          if-no-files-found: error
