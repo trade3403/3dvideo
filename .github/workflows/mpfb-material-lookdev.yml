@@ -1,0 +1,38 @@
+name: MPFB conservative skin and hair material lookdev
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-material-lookdev.yml'
+      - 'scripts/mpfb_material_lookdev.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_material_lookdev.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify reviewed studio scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16688967132/zip -o candidate.zip
+          echo 'ffec754737d856a97151da42ff1e222093d9450f78a33f82a2158cde1b3946af  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/studio-candidate.blend
+      - run: |
+          blender -b previous/studio-candidate.blend --python-exit-code 1 --python scripts/mpfb_material_lookdev.py
+          test -s output/material-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["renders"])==6'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-material-lookdev
+          path: output/
+          if-no-files-found: warn
