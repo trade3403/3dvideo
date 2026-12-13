@@ -36,7 +36,7 @@ jobs:
           set -o pipefail
           script=$(find animator -name lipsync.py -type f -print -quit)
           test -n "$script"
-          python -m pip install numpy
+          python -m pip install numpy scipy
           python "$script" --help | tee output/lipsync-help.txt
       - uses: actions/upload-artifact@v4
         if: always()
