@@ -6,6 +6,7 @@ on:
       - '.github/workflows/mpfb-oral-rigid.yml'
       - 'scripts/mpfb_oral_rigid.py'
       - '.github/actions/cached-mpfb/blender-5.0.1-linux-x64.sha256'
+      - '.github/actions/cached-mpfb/action.yml'
   workflow_dispatch:
 permissions:
   contents: read
