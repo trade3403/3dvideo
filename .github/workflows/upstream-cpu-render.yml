@@ -1,0 +1,99 @@
+name: Upstream CPU character render
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/upstream-cpu-render.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender ffmpeg
+      - name: Fetch pinned source and licensed test model
+        run: |
+          mkdir -p output
+          git clone https://github.com/DvaitAI-tech/anim-studio.git studio
+          git -C studio checkout --detach 58c258f674788360ed855eceb0cfdbedfff7a65b
+          base=https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/CesiumMan
+          curl --fail --location --retry 3 "$base/glTF-Binary/CesiumMan.glb" -o character.glb
+          curl --fail --location "$base/README.md" -o output/model-credit.md
+          cp studio/LICENSE output/upstream-LICENSE.txt
+          sha256sum character.glb > output/model-sha256.txt
+      - name: Adapt renderer and verify actual skeletal motion
+        run: |
+          cat > cpu_test.py <<'PY'
+          import sys, os, json, time
+          import bpy
+          sys.path.insert(0, os.path.abspath("studio"))
+          import render_blender as upstream
+          original = upstream.configure_render
+          upstream.enable_gpu = lambda: None
+          def configure(args):
+              original(args)
+              s = bpy.context.scene
+              s.cycles.device = "CPU"
+              s.cycles.use_denoising = True
+              s.render.resolution_percentage = 25
+              s.render.image_settings.file_format = "PNG"
+          upstream.configure_render = configure
+          # Use the upstream scene assembly, intercept only the render boundary.
+          def render(animation=False):
+              s = bpy.context.scene
+              rigs = [o for o in s.objects if o.type == "ARMATURE"]
+              skins = [o for o in s.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+              assert rigs and skins, "Missing skinned rig"
+              start, end = s.frame_start, s.frame_end
+              s.frame_set(start)
+              before = [b.matrix.copy() for o in rigs for b in o.pose.bones]
+              s.frame_set(end)
+              after = [b.matrix.copy() for o in rigs for b in o.pose.bones]
+              delta = max(abs(a[i][j]-b[i][j]) for a,b in zip(before,after) for i in range(4) for j in range(4))
+              assert delta > 0.0001, "No skeletal motion"
+              t = time.monotonic()
+              s.render.filepath = os.path.abspath("output/frame_")
+              bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/scene.blend"))
+              actual_render(animation=True)
+              with open("output/report.json","w") as f:
+                  json.dump(dict(rigs=len(rigs),skins=len(skins),pose_delta=delta,first=start,last=end,fps=s.render.fps,seconds=time.monotonic()-t,device=s.cycles.device),f,indent=2)
+          actual_render = bpy.ops.render.render
+          # Avoid replacing bpy operators: use the same upstream helpers for model mode.
+          args = upstream.parse_args()
+          upstream.reset_scene()
+          objs = upstream.import_model(os.path.abspath(args.model))
+          mn,mx = upstream.world_bbox(objs)
+          center,size = (mn+mx)*0.5,mx-mn
+          upstream.set_world_color()
+          upstream.add_floor(center,size)
+          upstream.add_three_point(center,size)
+          upstream.add_camera(center,size,args.aspect)
+          upstream.configure_render(args)
+          s = bpy.context.scene
+          s.frame_start,s.frame_end = upstream.animation_range(objs,args.fps,args.seconds)
+          render(True)
+          PY
+          blender -b --python-exit-code 1 --python cpu_test.py -- --model character.glb --engine cycles --samples 4 --fps 12 --seconds 1
+      - name: Encode and validate sample
+        run: |
+          ffmpeg -v error -framerate 12 -pattern_type glob -i 'output/frame_*.png' -c:v libx264 -pix_fmt yuv420p output/sample.mp4
+          ffprobe -v error -show_streams -show_format -of json output/sample.mp4 > output/video.json
+          python - <<'PY'
+          import json
+          r=json.load(open("output/report.json"))
+          v=json.load(open("output/video.json"))["streams"][0]
+          assert int(v["nb_frames"]) == r["last"]-r["first"]+1
+          assert r["device"]=="CPU"
+          print(r)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-cpu-character
+          path: |
+            output/*.json
+            output/*.txt
+            output/*.md
+            output/*.mp4
+            output/*.blend
