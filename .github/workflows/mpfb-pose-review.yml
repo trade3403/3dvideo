@@ -1,0 +1,121 @@
+name: MPFB relaxed pose review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-pose-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-material-review
+          run-id: 49059044205
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          mkdir -p output
+          cat > pose.py <<'PY'
+          import bpy, os, json, math
+          from mathutils import Vector
+          s=bpy.context.scene
+          s.frame_set(13)
+          bodies=[bpy.data.objects[n] for n in ("Alex","Emma")]
+          def points(o):
+              e=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              return [e.matrix_world @ v.co for v in e.data.vertices]
+          def bounds(p):
+              return [Vector(tuple(fn(v[i] for v in p) for i in range(3))) for fn in (min,max)]
+          def render(name):
+              s.render.filepath=os.path.abspath("output/"+name+".png")
+              bpy.ops.render.render(write_still=True)
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          render("01-before")
+          report=[]
+          for body in bodies:
+              rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
+              bpy.context.view_layer.update()
+              candidates=[b for b in rig.pose.bones if any(t in b.name.lower().replace("_","") for t in ("upperarm","uparm")) and not any(t in b.name.lower() for t in ("twist","helper","ctrl"))]
+              assert len(candidates)==2, [b.name for b in rig.pose.bones]
+              for bone in candidates:
+                  direction=(rig.matrix_world.to_3x3() @ (bone.tail-bone.head)).normalized()
+                  sign=1 if direction.x>=0 else -1
+                  target=Vector((sign*.22,0,-1)).normalized()
+                  local=rig.matrix_world.to_3x3().inverted()
+                  q=(local @ direction).normalized().rotation_difference((local @ target).normalized())
+                  mat=bone.matrix.copy()
+                  rot=q.to_matrix().to_4x4() @ mat
+                  rot.translation=mat.translation
+                  bone.matrix=rot
+                  bpy.context.view_layer.update()
+                  actual=(rig.matrix_world.to_3x3() @ (bone.tail-bone.head)).normalized()
+                  assert actual.z<-.75,(bone.name,list(actual))
+                  report.append(dict(role=body.name,bone=bone.name,before=list(direction),after=list(actual)))
+          # Static garment proxies are not deformable; regenerate from posed surface.
+          for body in bodies:
+              old=bpy.data.objects[body.name+"TorsoPreview"]
+              mat=old.data.materials[0]
+              bpy.data.objects.remove(old,do_unlink=True)
+              e=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              p=points(body)
+              lo,hi=bounds(p)
+              h=hi.z-lo.z
+              cx=(lo.x+hi.x)/2
+              faces=[f for f in e.data.polygons if all(hi.z-.36*h<p[i].z<hi.z-.15*h and abs(p[i].x-cx)<.13*h for i in f.vertices)]
+              assert len(faces)>20
+              used=sorted({i for f in faces for i in f.vertices})
+              idx={i:j for j,i in enumerate(used)}
+              normal=e.matrix_world.to_3x3().inverted().transposed()
+              mesh=bpy.data.meshes.new(body.name+"PosedGarment")
+              mesh.from_pydata([p[i]+(normal @ e.data.vertices[i].normal).normalized()*.002*h for i in used],[],[[idx[i] for i in f.vertices] for f in faces])
+              mesh.update()
+              ob=bpy.data.objects.new(body.name+"PosedGarment",mesh)
+              s.collection.objects.link(ob)
+              mesh.materials.append(mat)
+              for f in mesh.polygons: f.use_smooth=True
+              world=ob.matrix_world.copy()
+              ob.parent=body
+              bpy.context.view_layer.update()
+              ob.matrix_world=world
+          def root(o):
+              while o.parent: o=o.parent
+              return o
+          bpy.context.view_layer.update()
+          a,b=[bounds(points(o)) for o in bodies]
+          gap=b[0].x-a[1].x
+          shift=max(0,.06-gap)/2
+          for body,dx in zip(bodies,[-shift,shift]):
+              r=root(body)
+              m=r.matrix_world.copy()
+              m.translation.x+=dx
+              r.matrix_world=m
+          bpy.context.view_layer.update()
+          a,b=[bounds(points(o)) for o in bodies]
+          gap=b[0].x-a[1].x
+          assert gap>.055,gap
+          lo,hi=bounds(points(bodies[0])+points(bodies[1]))
+          target=Vector(((lo.x+hi.x)/2,(lo.y+hi.y)/2,hi.z-.23*(hi.z-lo.z)))
+          cam=s.camera
+          cam.location=target+Vector((0,-3,0))
+          cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+          cam.data.ortho_scale=max((hi.x-lo.x)*1.15,(hi.z-lo.z)*.55*960/540)
+          render("02-relaxed")
+          json.dump(dict(arms=report,body_gap=gap,static_garment=True,review_only=True),open("output/pose-audit.json","w"),indent=2)
+          print("POSE_AUDIT",json.dumps(report),gap)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/pose-review.blend"))
+          PY
+          blender -b previous/material-review.blend --python-exit-code 1 --python pose.py
+          test -s output/02-relaxed.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-pose-review
+          path: output/
+          if-no-files-found: error
