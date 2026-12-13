@@ -4,7 +4,7 @@
 
 ## 第六轮：口腔牙齿及舌头候选（2026-12-13）
 - 缓存复用 CI 49100362964 success；眉睫修复 CI 49100004789 success。实际下载 artifact 16670148580 并核验 ZIP，face-follow.blend SHA256 e68567800914028fbfa690cfd59943f4010311572ec8951cef0a199b6220220c；实际查看双角色清理后及眨眼图：额头条纹消失，闭眼睫毛跟随改善；口腔细节不足，皮肤、发型及眼神仍待优化。
-- 新增 scripts/mpfb_oral_lookdev.py 与 .github/workflows/mpfb-oral-lookdev.yml，复用 cached-mpfb 和已验证的表情拟合/增益编码驱动，选用官方 teeth_base / tongue01（CC0）。锁定前一轮 blend，检查骨骼权重、表情跟随、185帧原动作和眉睫无漂移、口部资产空间尺寸、张闭嘴边长比例、贴图打包，渲染双角色张嘴前后和闭嘴近景。候选未运行验收，边长比例不等于无穿模；成功后实际查看图再决定四分片双人视频。
+- 新增 scripts/mpfb_oral_lookdev.py 与 .github/workflows/mpfb-oral-lookdev.yml，复用 cached-mpfb 和已验证的表情拟合/增益编码驱动，选用官方 teeth_base / tongue01（CC0）。锁定前一轮 blend，检查骨骼权重、表情跟随、185帧原动作和眉睫无漂移、口部资产空间尺寸、张闭嘴边长比例、贴图打包，渲染双角色张嘴前后和闭嘴近景。功能 CL e3c086e83388caf80ac0166ad6bfb827cb45b554 已提交；push CI [49100726538](https://github.com/trade3403/3dvideo/actions/runs/49100726538)，最新查询 job 151037992384，in_progress。边长比例不等于无穿模，未验收模型；成功后实际查看图再决定四分片双人视频，失败先修复，不重复触发。
 
 ## 第五轮：微小驱动值修复与 CI 缓存（2026-12-13）
 - Run 49098158715/job 151029858475 failure，回归诊断精确定位 Alex frame35、Emma frame119 的 !ex-mouthClose：源 .00009999999747、目标0，原始与 evaluated 结果相同；slider [0,1]，无无效驱动，源动画漂移0；睫毛误差0。原阈值1e-5，非滑块越界。失败产物 16669209617 / 8211091 bytes / SHA256 96e8838c9ba69fc1ffe312043b606d4afadbd4450d6adfcf72d2bac76cd1f284，日志已读取，未声称下载或视觉复核。
