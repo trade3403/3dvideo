@@ -2,13 +2,19 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第二轮诊断与人物面部优化（2026-12-13）
+- Run 49093647642/job 151015571509 全步骤 success；artifact 16668010450，3322868 bytes，SHA256 32e3c7eb69a3ed5f60f52f84cc8802de97eedc443201506983f4bb3742a60949，已下载核验并打开全部五张 960x540 图及 JSON。跨仓库读取历史产物成功。
+- 4 个官方发型/服装共 16846 顶点，无无权重顶点；最大变形骨骼权重和偏差 Alex hair .0019204 / clothes .0169809、Emma hair .6313599 / clothes .00231255。Emma 长发须区分非变形骨骼、权重归一和实际变形，不直接改权重。受检贴图均打包。15 度压力最大衣物位移 Alex .1208787 / Emma .0346086 scene units；手部接近，未验证穿模。
+- 五张静帧平均 3.4951s，960x540、16 samples、CPU、Blender 5.0.1；非长片性能。实际视觉：-0.65EV 相较原曝光降低过白、增加衣物层次；面部僵硬、眉眼和发际线仍需优化。三个任意基线帧接近静态，不是讲话峰值验证。
+- 本轮新增 scripts/mpfb_face_lookdev.py 和 .github/workflows/mpfb-face-lookdev.yml。复用固定 MPFB2 HumanService 和 CC0 系统素材，锁定历史 blend 与素材包 SHA256；官方 high-poly 眼球（上游 procedural eyes 材质）、eyebrow001、eyelashes01，替换旧眼球，保留发型服装皮肤，-0.65 EV，双人及近景 A/B，185 帧取样找 jaw/blink 峰值并渲染，记录 Emma 长发权重分布。未验证眉睫 morph 同步或动态穿模。所有渲染为有界研发候选，非正式资产验收。下一步查询本次功能 CL 的 push run，分析图及报告，成功后进一步处理眉睫形态键与新版对话。
+
 ## 新仓库接手核验（2026-12-13，优先于旧仓库说明）
 
 - 唯一研发仓库 trade3403/3dvideo，分支 experiment/3d-cpu-render。trade3403/english-video 只读历史记录/CI产物；不再提交。当前连接确认 pull/push 权限，新仓库公开，原创内容保留全部权利，第三方许可证独立保留；不公开上传新增私有剧本、训练数据或凭据。
 - 接手前 HEAD 90de464a15f821f3e58a534da073801d3f375ab4；最新功能 48221012a23215f7606ce50a75482a3af03cdb46。新仓库查询无 CI run；旧 run 49069073667/job 150938161840 全部步骤 success。
 - 实际下载 artifact 16656883776，ZIP SHA256 与下方记录完全一致。解包并打开 1920x1080 official-assets.png：两人上半身可见、无明显大块遮挡，衣服与牛仔裤贴图明显改善；额头发际线有条纹，眉毛很淡，皮肤偏白且平，双眼神态僵硬，手臂姿势不自然，噪声明显。Emma T 恤有图案，正式使用前应核验标记权利。仅静帧，不证明动态穿模、嘴型或真人级效果。
 - official-assets.blend SHA256 569b66a3f2e7c2e5df87f38a3f1fc3aa9ba0532446e9ebfb6c0431fbd751d670；上游包记录 SHA256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107。
-- 本次新增 scripts/mpfb_official_review.py 与 .github/workflows/mpfb-official-review.yml：只读历史 fixture 且锁定 blend 哈希，采样 6 帧、三张基线图、曝光 -0.65EV A/B、15 度手臂压力图，检查蒙皮权重、材质节点贴图打包及几何。位移和权重不等于无穿模。功能 CL 1307f9fc2e5d2dbd9c11c5760bc24f2208defcb7 已提交；新仓库 push CI [49093647642](https://github.com/trade3403/3dvideo/actions/runs/49093647642)，job 151015571509，最近查询 in_progress（checkout 成功，安装 Blender 进行中），尚未取得诊断结果，不重复触发。跨仓库 Actions 下载若默认 token 权限不足，可由所有者配置只读 HISTORICAL_ARTIFACT_READ_TOKEN（仅旧仓库 Actions read）；不能复制旧凭据。旧迁移工作流的隐式当前仓库下载依赖尚未统一修复。
+- 本次新增 scripts/mpfb_official_review.py 与 .github/workflows/mpfb-official-review.yml：只读历史 fixture 且锁定 blend 哈希，采样 6 帧、三张基线图、曝光 -0.65EV A/B、15 度手臂压力图，检查蒙皮权重、材质节点贴图打包及几何。位移和权重不等于无穿模。功能 CL 1307f9fc2e5d2dbd9c11c5760bc24f2208defcb7 已提交；新仓库 push CI [49093647642](https://github.com/trade3403/3dvideo/actions/runs/49093647642)，job 151015571509，已完成 success，第二轮结果见上文，不重复触发。跨仓库 Actions 下载若默认 token 权限不足，可由所有者配置只读 HISTORICAL_ARTIFACT_READ_TOKEN（仅旧仓库 Actions read）；不能复制旧凭据。旧迁移工作流的隐式当前仓库下载依赖尚未统一修复。
 - 下一步分析本次诊断报告和实际图片；优先使用 MPFB 官方眼睛/眉睫和材质，处理发际线和服装动态；再制作 185 帧四分片对话。公开 Runner 限有界研发，不做正式生产。
 
 ## 总目标与需求

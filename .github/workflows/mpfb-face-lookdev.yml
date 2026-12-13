@@ -1,0 +1,44 @@
+name: MPFB official face lookdev
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-face-lookdev.yml'
+      - 'scripts/mpfb_face_lookdev.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-official-assets
+          repository: trade3403/english-video
+          run-id: 49069073667
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - name: Verify and fetch pinned upstream
+        run: |
+          echo '569b66a3f2e7c2e5df87f38a3f1fc3aa9ba0532446e9ebfb6c0431fbd751d670  previous/official-assets.blend' | sha256sum -c
+          git clone https://github.com/makehumancommunity/mpfb2.git mpfb2
+          git -C mpfb2 checkout --detach 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+          curl --fail --location --retry 2 --max-time 600 https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip -o assets.zip
+          echo 'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107  assets.zip' | sha256sum -c
+          python3 -m py_compile scripts/mpfb_face_lookdev.py
+      - name: Official eyes brows lashes and speaking-frame previews
+        run: |
+          blender -b previous/official-assets.blend --python-exit-code 1 --python scripts/mpfb_face_lookdev.py
+          test -s output/report.json
+          test -s output/face-lookdev.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-face-lookdev
+          path: output/
+          if-no-files-found: warn
