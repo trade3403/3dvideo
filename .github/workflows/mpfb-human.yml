@@ -1,0 +1,112 @@
+name: MPFB human asset smoke test
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-human.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  human:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - name: Fetch pinned human generator
+        run: |
+          git clone https://github.com/makehumancommunity/mpfb2.git mpfb2
+          git -C mpfb2 checkout --detach 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+          mkdir -p output
+          blender --version
+          git -C mpfb2 rev-parse HEAD > output/upstream.txt
+          find mpfb2 -iname '*license*' -o -iname '*copyright*' > output/license-inventory.txt
+      - name: Generate adult human and bind standard rig
+        run: |
+          cat > human.py <<'PY'
+          import bpy,sys,os,json,math
+          from mathutils import Vector
+          assert bpy.app.version >= (4,2,0), bpy.app.version_string
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          sys.path.insert(0,os.path.abspath("mpfb2/src"))
+          import mpfb
+          mpfb.register()
+          from mpfb.services.humanservice import HumanService
+          from mpfb.services.targetservice import TargetService
+          macro=TargetService.get_default_macro_info_dict()
+          macro.update(gender=.8,age=.5,weight=.45,muscle=.5)
+          body=HumanService.create_human(macro_detail_dict=macro)
+          body.name="HumanPrototype"
+          assert len(body.data.vertices)>5000
+          rig=HumanService.add_builtin_rig(body,"default")
+          assert rig and len(rig.data.bones)>20
+          assert any(m.type=="ARMATURE" and m.object==rig for m in body.modifiers)
+          bpy.context.view_layer.update()
+          bones=list(rig.pose.bones)
+          head=next(b for b in bones if b.name.lower()=="head")
+          head.rotation_mode="XYZ"
+          head.rotation_euler=(0,0,0)
+          head.keyframe_insert(data_path="rotation_euler",frame=1)
+          head.rotation_euler=(.12,0,.1)
+          head.keyframe_insert(data_path="rotation_euler",frame=12)
+          s=bpy.context.scene
+          def evaluated(frame):
+              s.frame_set(frame)
+              bpy.context.view_layer.update()
+              obj=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              return [v.co.copy() for v in obj.data.vertices]
+          a,b=evaluated(1),evaluated(12)
+          assert len(a)==len(b)
+          delta=max((x-y).length for x,y in zip(a,b))
+          assert delta>1e-5
+          # Head-only preview; no external clothing or hair assets used.
+          s.frame_set(1)
+          mat=bpy.data.materials.new("Preview skin")
+          mat.use_nodes=True
+          p=mat.node_tree.nodes.get("Principled BSDF")
+          p.inputs["Base Color"].default_value=(.48,.28,.19,1)
+          p.inputs["Roughness"].default_value=.48
+          body.data.materials.clear()
+          body.data.materials.append(mat)
+          center=rig.matrix_world @ head.head
+          target=center+Vector((0,0,.07))
+          bpy.ops.object.camera_add(location=target+Vector((0,-3,.03)))
+          cam=bpy.context.object
+          cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+          cam.data.type="ORTHO"
+          cam.data.ortho_scale=.42
+          s.camera=cam
+          for offset,energy in [((1,-2,2),180),((-1,-1,.5),90)]:
+              bpy.ops.object.light_add(type="AREA",location=target+Vector(offset))
+              light=bpy.context.object
+              light.data.energy=energy
+              light.data.size=2
+              light.rotation_euler=(target-light.location).to_track_quat("-Z","Y").to_euler()
+          s.world=bpy.data.worlds.new("Studio")
+          s.world.use_nodes=True
+          s.world.node_tree.nodes["Background"].inputs[0].default_value=(.2,.2,.2,1)
+          s.render.engine="CYCLES"
+          s.cycles.device="CPU"
+          s.cycles.samples=16
+          s.cycles.use_denoising=False
+          s.render.resolution_x=640
+          s.render.resolution_y=640
+          s.render.resolution_percentage=100
+          s.render.image_settings.file_format="PNG"
+          keys=body.data.shape_keys
+          report=dict(blender=bpy.app.version_string,vertices=len(body.data.vertices),bones=len(bones),head_deformation=delta,shape_keys=[k.name for k in keys.key_blocks] if keys else [],preview_only=True)
+          json.dump(report,open("output/human.json","w"),indent=2)
+          print(report)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/human.blend"))
+          for frame in (1,12):
+              s.frame_set(frame)
+              s.render.filepath=os.path.abspath(f"output/head_{frame}.png")
+              bpy.ops.render.render(write_still=True)
+          PY
+          blender -b --python-exit-code 1 --python human.py
+          test -s output/head_1.png
+          test -s output/head_12.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-human-preview
+          path: output/
