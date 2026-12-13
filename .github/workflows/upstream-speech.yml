@@ -8,9 +8,13 @@ permissions:
   contents: read
 jobs:
   speech:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python --version
       - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg libsndfile1
       - name: Install CPU speech dependencies
         run: |
