@@ -1,0 +1,39 @@
+name: MPFB rigid teeth and lip isolation
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-oral-rigid.yml'
+      - 'scripts/mpfb_oral_rigid.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cached-mpfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-oral-lookdev
+          run-id: 49100726538
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Verify source and syntax
+        run: |
+          echo '04b0fe906a586a2eed58a9aef024593693491cde278f312e4e12917d2ca4bc32  previous/oral-lookdev.blend' | sha256sum -c
+          python3 -m py_compile scripts/mpfb_oral_rigid.py
+      - name: Fit rigid tooth islands and isolate closed-mouth distortion
+        run: |
+          blender -b previous/oral-lookdev.blend --python-exit-code 1 --python scripts/mpfb_oral_rigid.py
+          test -s output/report.json
+          test -s output/oral-rigid.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-oral-rigid
+          path: output/
+          if-no-files-found: warn
