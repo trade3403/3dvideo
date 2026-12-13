@@ -7,7 +7,7 @@
 - Run 49101880143/job 151041647600 success；眉睫驱动、发际线清理及185帧回归全部 success。artifact 16671550507（47,832,504 bytes，SHA256 ccbfbc88c7d38c7d94d250645483d2d6f0465cbbd59ce5548bb23d7134e42cbf），face-follow.blend SHA256 1ff8f9d5d3214f27812f56383c22d48be2d610a0523e3491756e92cc17ee36e5。两角色眉毛/睫毛driver最大误差<=7.4506e-9，无invalid drivers，源动画漂移0；Alex/Emma眨眼睫毛世界位移0.0155207/0.0146485。实际查看PNG，发际线旧附件清理有效，闭眼睫毛跟随可见。
 - 实际查看 oral-rigid artifact 图：牙齿刚性拟合数值通过，但 quiet-mouthClose-muted 图的唇形明显比 mouthClose active/rigid 图自然；说明残余缺陷在原始身体网格 !ex-mouthClose 嘴唇形变，而非牙齿几何。rigid report visual_acceptance=false、collision_test=false、production_rig=false；不能宣称人物视觉验收或制作级控制器完成。
 - 新增 scripts/mpfb_lip_diagnostic.py 与 .github/workflows/mpfb-lip-diagnostic.yml：基于已校验 oral-rigid.blend（SHA256见上）对Alex/Emma全185帧逐帧比较 mouthClose active 与临时 muted 的 evaluated world vertices，统计受影响顶点、下脸分带、最大/p95位移和最差帧，渲染闭嘴A/B及jaw peak对照；只临时切换 mute，finally恢复，不改shape key值、动作或原始资产。该诊断不做自动形变修复，不放宽验收阈值。
-- 本轮 CI/缓存结果已记录。下一步执行 lip diagnostic CI，按受影响顶点与帧定位嘴唇区域；再设计局部校正候选，保持原始表情动画不变，进行185帧驱动/碰撞及视觉回归。视觉、碰撞和 production rig 尚未验收，暂不进入最终长片渲染。
+- lip diagnostic 首次提交 CL bb59b5614a92934ccddab1514b1222c641543597 的初始 push run 49102697583 在脚本语法预检前已启动；检查时发现 JSON 指标行缺少一个右括号，尚未执行 Blender。立即修正并由后续 push 重测。修正后按受影响顶点与帧定位嘴唇区域；再设计局部校正候选，保持原始表情动画不变，进行185帧驱动/碰撞及视觉回归。视觉、碰撞和 production rig 尚未验收，暂不进入最终长片渲染。
 
 ## 第八轮：缓存校验网络故障修复（2026-12-13）
 - 重新查询全部当前 CI：49100004789 / 49100362964 / 49100726538 success；最新刚性牙齿 49101435573/job 151040216705 completed/failure。Blender 缓存真实命中，374117786 bytes，restore 子步骤1820ms；后续 download.blender.org 的 blender-5.0.1.sha256 请求 HTTP 403/curl exit22，导致 MPFB缓存/模型下载/口腔测试均 skipped，产物列表为空。并非牙齿算法失败，未修改牙齿脚本。

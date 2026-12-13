@@ -160,7 +160,7 @@ for role in roles:
          "source_key_mute_restored":bool(key.mute)==original_mute,
          "shape_key_local_delta":{"max":float(np.linalg.norm(shape_delta,axis=1).max()),
              "p95":float(np.percentile(np.linalg.norm(shape_delta,axis=1),95)),
-             "nonzero_vertices":int(np.count_nonzero(np.linalg.norm(shape_delta,axis=1)>TOL)},
+             "nonzero_vertices":int(np.count_nonzero(np.linalg.norm(shape_delta,axis=1)>TOL))},
          "evaluated_world_delta":{"max":frame_worst["max_world_delta"],
              "p95_per_vertex_over_frames":float(np.percentile(max_per_vertex,95)),
              "affected_vertices_over_tolerance":int(np.count_nonzero(max_per_vertex>TOL)),
