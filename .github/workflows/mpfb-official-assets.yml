@@ -1,0 +1,116 @@
+name: MPFB official asset integration
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-official-assets.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-garment-rig
+          run-id: 49064852278
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Fetch official assets and pinned extension
+        run: |
+          mkdir -p output
+          git clone https://github.com/makehumancommunity/mpfb2.git mpfb2
+          git -C mpfb2 checkout --detach 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+          git -C mpfb2 rev-parse HEAD > output/upstream.txt
+          curl --fail --location --retry 2 --max-time 600 https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip -o assets.zip
+          sha256sum assets.zip > output/asset-sha256.txt
+      - name: Install and apply official hair clothing and skin
+        run: |
+          cat > integrate.py <<'PY'
+          import bpy, addon_utils, importlib, os, shutil, json, zipfile, stat
+          from pathlib import Path, PurePosixPath
+          repo=bpy.context.preferences.extensions.repos.get("user_default")
+          if repo is None:
+              repo=next(r for r in bpy.context.preferences.extensions.repos if not r.remote_url)
+          os.makedirs(repo.directory,exist_ok=True)
+          shutil.copytree(os.path.abspath("mpfb2/src/mpfb"),os.path.join(repo.directory,"mpfb"),dirs_exist_ok=True)
+          bpy.ops.extensions.repo_refresh_all()
+          module="bl_ext."+repo.module+".mpfb"
+          assert addon_utils.enable(module,default_set=True) is not None
+          def service(name):
+              return importlib.import_module(module+".services."+name.lower())
+          A=service("AssetService").AssetService
+          H=service("HumanService").HumanService
+          L=service("LocationService").LocationService
+          with zipfile.ZipFile("assets.zip") as z:
+              assert sum(i.file_size for i in z.infolist())<2_000_000_000
+              for i in z.infolist():
+                  p=PurePosixPath(i.filename.replace(chr(92),"/"))
+                  assert not p.is_absolute() and ".." not in p.parts and ":" not in str(p)
+                  assert not stat.S_ISLNK(i.external_attr>>16)
+          ok,error,fixed,details=A.install_asset_pack_zip(os.path.abspath("assets.zip"),L.get_user_data(),"BLOCK")
+          assert ok,(error,details)
+          A.update_all_asset_lists()
+          bpy.context.scene.frame_set(13)
+          bpy.context.view_layer.update()
+          s=bpy.context.scene
+          selections={"Alex":("short01","male_casualsuit01","young_caucasian_male"),"Emma":("long01","female_casualsuit01","young_caucasian_female")}
+          inventory=[]
+          for folder,ext in [("hair","mhclo"),("clothes","mhclo"),("skins","mhmat")]:
+              files=A.list_mhmat_assets(folder) if ext=="mhmat" else A.list_mhclo_assets(folder)
+              inventory.extend(dict(category=folder,path=str(p)) for p in files)
+          json.dump(inventory,open("output/inventory.json","w"),indent=2)
+          report=[]
+          for role,(hair,clothes,skin) in selections.items():
+              body=bpy.data.objects[role]
+              rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
+              keys=body.data.shape_keys
+              assert keys and any("jawOpen" in k.name for k in keys.key_blocks)
+              old_keys=list(keys.key_blocks.keys())
+              # Keep the previous eyes and eyebrows; replace only hair and clothing.
+              for o in list(bpy.data.objects):
+                  if o.name.startswith(role) and ("Garment" in o.name or "Hair" in o.name):
+                      o.hide_render=True
+                      o.hide_viewport=True
+              row={"role":role,"assets":[]}
+              for folder,name,kind in [("hair",hair,"Hair"),("clothes",clothes,"Clothes")]:
+                  path=A.find_asset_absolute_path(name+".mhclo",folder)
+                  assert path,(folder,name)
+                  bpy.ops.object.select_all(action="DESELECT")
+                  body.select_set(True)
+                  bpy.context.view_layer.objects.active=body
+                  ob=H.add_mhclo_asset(path,body,asset_type=kind,subdiv_levels=0,import_subrig=False)
+                  assert ob and len(ob.data.vertices)>20
+                  assert any(m.type=="ARMATURE" and m.object==rig for m in ob.modifiers),(role,kind)
+                  assert len(ob.data.materials)>0
+                  row["assets"].append(dict(name=name,category=folder,vertices=len(ob.data.vertices),license="CC0"))
+              path=A.find_asset_absolute_path(skin+".mhmat","skins")
+              assert path,skin
+              H.set_character_skin(path,body,skin_type="MAKESKIN",material_instances=False)
+              assert len(body.data.materials)>0
+              assert list(keys.key_blocks.keys())==old_keys
+              row["skin"]=skin
+              report.append(row)
+          bpy.context.view_layer.update()
+          s.render.resolution_x=1920
+          s.render.resolution_y=1080
+          s.render.resolution_percentage=100
+          s.cycles.samples=16
+          s.cycles.use_denoising=False
+          s.render.filepath=os.path.abspath("output/official-assets.png")
+          bpy.ops.file.pack_all()
+          bpy.ops.render.render(write_still=True)
+          json.dump(dict(characters=report,license_source="https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",install=details),open("output/asset-audit.json","w"),indent=2)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/official-assets.blend"))
+          PY
+          blender -b previous/garment-rig.blend --python-exit-code 1 --python integrate.py
+          test -s output/official-assets.png
+          test -s output/asset-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-official-assets
+          path: output/
