@@ -94,8 +94,8 @@ jobs:
           s=bpy.context.scene
           s.render.engine="CYCLES"
           s.cycles.device="CPU"
-          s.cycles.samples=4
-          s.cycles.use_denoising=True
+          s.cycles.samples=16
+          s.cycles.use_denoising=False
           s.render.resolution_x=640
           s.render.resolution_y=360
           s.render.resolution_percentage=100
