@@ -1,0 +1,46 @@
+name: Upstream animation compatibility
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/upstream-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender ffmpeg espeak-ng
+      - name: Fetch pinned upstream sources
+        run: |
+          mkdir -p output
+          git clone https://github.com/DvaitAI-tech/anim-studio.git studio
+          git -C studio checkout --detach 58c258f674788360ed855eceb0cfdbedfff7a65b
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          cp studio/LICENSE output/studio-LICENSE.txt
+          cp animator/LICENSE output/animator-LICENSE.txt
+          git -C studio rev-parse HEAD > output/studio-sha.txt
+          git -C animator rev-parse HEAD > output/animator-sha.txt
+          blender --version > output/blender.txt
+          python -m compileall -q studio animator
+          find animator -name lipsync.py -o -name apply_face_curves.py > output/animation-tools.txt
+      - name: Test unmodified upstream renderer entry point
+        run: |
+          set -o pipefail
+          blender -b --python-exit-code 1 --python studio/render_blender.py -- --help | tee output/renderer-help.txt
+          grep -q -- '--model' output/renderer-help.txt
+      - name: Test facial tool entry point
+        run: |
+          set -o pipefail
+          script=$(find animator -name lipsync.py -type f -print -quit)
+          test -n "$script"
+          python -m pip install numpy
+          python "$script" --help | tee output/lipsync-help.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-smoke-report
+          path: output/
+          if-no-files-found: error
