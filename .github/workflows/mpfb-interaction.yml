@@ -1,0 +1,38 @@
+name: MPFB bounded listener head interaction
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-interaction.yml'
+      - 'scripts/mpfb_interaction.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_interaction.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify reviewed posture candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16692671755/zip -o candidate.zip
+          echo '6949cbeebd3aa40354954ee5a8166996e6f0c37aa800375dca2ce5a85dfd0811  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/posture-candidate.blend
+      - run: |
+          blender -b previous/posture-candidate.blend --python-exit-code 1 --python scripts/mpfb_interaction.py
+          test -s output/interaction-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==369 and len(r["renders"])==6'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-interaction
+          path: output/
+          if-no-files-found: warn
