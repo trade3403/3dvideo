@@ -6,7 +6,7 @@
 - 实际下载并核验闭唇修复 artifact 16671527628、场景 SHA256 a547bcd831595a5bf0bf6cc320e3961ddc7d4aa7217a4fdaab41593c4abce261。双人图可见发际线清理、闭唇噘嘴减轻，仍略有唇缝、姿势僵硬、皮肤质感不足；仅允许有界动态预览，非最终视觉或碰撞验收。历史音频从旧仓库 run 49055455321/artifact 16651672406 实际下载，ZIP SHA256 de74b14dfea2f72d45a54caac0b413e99e66a9c680364bb8cf4ba39600d839ec；WAV 24000Hz mono 185000 samples，7.708333s；WAV SHA256 fbbf86f4c2c4e3809222ffa41793dda5af7117841482eed656c1dbc52e37a995；timeline SHA256 33d2c21b6d1d2af16aa0d40681d77b9ff055243c4bf5a1d5f3768b3dc0593352。旧仓库只读。
 - 新增 mpfb-dual-preview.yml、mpfb_preview_shard.py、mpfb_preview_assemble.py：4 Runner 分片1–47/48–93/94–139/140–185，960x540 CPU Cycles 16 samples denoise，复用缓存和固定新blend；185帧唯一完整检查、逐帧表情、说话者jaw峰值及另一角色安静阈值、原音频合成H264/AAC、ffprobe帧数/帧率/时长、完整解码，字幕SRT另存。无实测串行对照，不声称加速比。仅用于现有研发测试夹具，不新增原创剧本或资产发布。尚未验证音素级同步/闭唇接触/碰撞/生产rig。提交后查询实际CI，不提前宣布成片。
  
-- 并发分支更新已保留；闭唇比例 sweep Run 49104057321 下载凭据错误，CL 89a85342 已修复并触发 49104150588。当前预览使用已验证的 lip-corrective 候选，仅作动态诊断，不等待比例 sweep 的视觉结果。采用最新分支 HEAD 的非强制更新，避免覆盖并发研发。
+- 并发分支更新已保留；闭唇比例 sweep Run 49104057321 下载凭据错误，CL 89a85342 已修复并触发 49104150588。当前预览使用已验证的 lip-corrective 候选，仅作动态诊断，不等待比例 sweep 的视觉结果。采用最新分支 HEAD 的非强制更新，避免覆盖并发研发。 功能 CL 2312afa1fcafce92772cc3ff5693387559a829c4 已推送；实际 CI [49104209317](https://github.com/trade3403/3dvideo/actions/runs/49104209317)，最近查询已排队/启动，未验收成片。下一轮查分片、合成及实际播放；失败先修复。
 
 ## 第十轮：下颌联动闭唇校正（2026-12-13）
 - 49102975062、49103031825 全部 success；最新 artifact 16671139579，SHA256 f6cc536baf849a5b7707649c64757926a1d3e89c4e6adaf809df8bc1da67b2c6。实际日志报告两人1972顶点受影响，最大位移 .0359284，最差帧49/114，mouthClose=1、jawOpen=.02；诊断非修复。前轮重复触发因查询延迟，两个均成功，不再重复。
