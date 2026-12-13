@@ -35,13 +35,24 @@ jobs:
           def points(o):
               e=evaluated(o)
               return [e.matrix_world @ v.co for v in e.data.vertices]
+          # Evaluate an index-preserving reference with the same shape keys and armature.
+          refs=[]
           for role in ("Alex","Emma"):
               body=bpy.data.objects[role]
               old=bpy.data.objects[role+"PosedGarment"]
               rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
-              e=evaluated(body)
-              assert len(e.data.vertices)==len(body.data.vertices),"Topology changed; cannot transfer indexed weights"
-              p=points(body)
+              ref=body.copy()
+              ref.data=body.data.copy()
+              ref.name=role+"WeightReference"
+              s.collection.objects.link(ref)
+              ref.hide_render=True
+              for m in list(ref.modifiers):
+                  if m.type!="ARMATURE": ref.modifiers.remove(m)
+              bpy.context.view_layer.update()
+              e=evaluated(ref)
+              assert len(e.data.vertices)==len(body.data.vertices),"Reference topology mismatch"
+              p=points(ref)
+              refs.append(ref)
               h=max(v.z for v in p)-min(v.z for v in p)
               top=max(v.z for v in p)
               cx=(max(v.x for v in p)+min(v.x for v in p))/2
@@ -76,7 +87,7 @@ jobs:
               old.hide_render=True
               old.hide_viewport=True
               bpy.context.view_layer.update()
-              pairs.append((body,ob,used,rig))
+              pairs.append((ref,ob,used,rig))
               report.append(dict(role=role,vertices=len(used),faces=len(faces),weighted=weighted))
           def check():
               out=[]
@@ -121,6 +132,7 @@ jobs:
           bpy.ops.render.render(write_still=True)
           json.dump(dict(garments=report,checks=checks,prototype=True),open("output/garment-audit.json","w"),indent=2)
           print("GARMENT_AUDIT",json.dumps(dict(garments=report,checks=checks)))
+          for ref in refs: bpy.data.objects.remove(ref,do_unlink=True)
           bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/garment-rig.blend"))
           PY
           blender -b previous/pose-review.blend --python-exit-code 1 --python garment.py
