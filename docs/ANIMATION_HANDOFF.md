@@ -5,7 +5,7 @@
 ## 第四轮：眉睫驱动失败修复及发际线定位（2026-12-13）
 - Run 49096375380/job 151024215265 failure，安装/下载/校验/上传成功，Blender 脚本最后的眉毛驱动误差断言失败。真实日志 RuntimeError: Alex.eyebrow001 driver mismatch; Emma.eyebrow001 driver mismatch。两个眉毛最大误差 0.00009999999747 > 1e-5；睫毛误差均0，眨眼实际位移 Alex .0155205935 / Emma .0146483507 scene units；中性 refit delta 均0。未生成 face-follow.blend。
 - 失败产物 16668688118 / 8210869 bytes / SHA256 5aff7654ce646698de7f11edd0ec7d0d0e7ff04238765ec880259487f2318efa，已下载校验，11张PNG及report.json。实际查看 hair-before/clean/off 双人对照：隐藏8个旧程序附件后额头条纹消失，确认遗留 HairCap(2)、SweptHair(2)、Brow_eye(4) 仍在渲染；保留官方发型。旧发型清理视觉改善已验证，整个人物及动态穿模未验收。
-- 本轮修复 scripts/mpfb_face_follow.py：数值误差根因仍待确认，假设原始 RNA/依赖图取值差异及微小越界截断；记录185帧中同一依赖图的源/目标求值、原始值、最差帧/键/范围、无效driver，保留严格1e-5阈值；附件滑块范围覆盖实际源动画值，独立检查源动画无漂移，不掩盖失败、不修改源动作。再次实际 push CI，结果待查；成功才继续口腔及双人视频。
+- 本轮修复 scripts/mpfb_face_follow.py：数值误差根因仍待确认，假设原始 RNA/依赖图取值差异及微小越界截断；记录185帧中同一依赖图的源/目标求值、原始值、最差帧/键/范围、无效driver，保留严格1e-5阈值；附件滑块范围覆盖实际源动画值，独立检查源动画无漂移，不掩盖失败、不修改源动作。修复 CL 223fd04946af895ae783d4734f1bc901473eba6a 已提交；新 push CI [49098158715](https://github.com/trade3403/3dvideo/actions/runs/49098158715)，job 151029858475，最近查询 in_progress，未确认修复通过，不重复触发。成功才继续口腔及双人视频；失败按最差帧/键、源/目标值、driver有效性继续定位。
 
 ## 第三轮：官方面部验收及眉睫跟随（2026-12-13）
 - Run 49093969179/job 151016587126 全部 success，artifact 16667862087 / 47628606 bytes / SHA256 cc58a17cb57f5c0017af263bfb138a180386663ae9a3ad05c86214d5483e1b9d。已下载核验、实际查看双角色前后及张嘴/眨眼近景，face-lookdev.blend SHA256 75c325d378bc434fa965ecd2323f059f5107ba197aafdf22bcdfc397b7195a2d。
