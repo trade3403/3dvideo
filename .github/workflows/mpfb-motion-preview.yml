@@ -1,0 +1,114 @@
+name: MPFB collision-guarded dialogue motion preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-motion-preview.yml'
+      - 'scripts/mpfb_motion_preflight.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mpfb-motion-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_motion_preflight.py scripts/mpfb_preview_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify repaired dialogue scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16686986309/zip -o candidate.zip
+          echo '15855433f86d244bfd59c5d6c3b80a67ef131060455d997d9b9ea6149fa21442  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/arm-clearance.blend
+      - run: blender -b previous/arm-clearance.blend --python-exit-code 1 --python scripts/mpfb_motion_preflight.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: motion-preflight
+          path: preflight/
+          if-no-files-found: error
+  render:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 47}
+          - {id: shard1, start: 48, end: 93}
+          - {id: shard2, start: 94, end: 139}
+          - {id: shard3, start: 140, end: 185}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_preview_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify repaired dialogue scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16686986309/zip -o candidate.zip
+          echo '15855433f86d244bfd59c5d6c3b80a67ef131060455d997d9b9ea6149fa21442  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/arm-clearance.blend
+      - name: Verify scene and render exact shard
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: |
+          blender -b previous/arm-clearance.blend --python-exit-code 1 --python scripts/mpfb_preview_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          repository: trade3403/english-video
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - run: python3 scripts/mpfb_preview_assemble.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: motion-preflight
+          path: output/preflight
+      - run: |
+          python3 -c 'import json; p=json.load(open("output/preflight/report.json")); assert p["diagnostic_pass"] and len(p["samples"])==369'
+          sha256sum output/dialogue.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpfb-motion-preview
+          path: |
+            output/dialogue.mp4
+            output/dialogue.srt
+            output/report.json
+            output/frame-expressions.json
+            output/preflight/report.json
+          if-no-files-found: error
