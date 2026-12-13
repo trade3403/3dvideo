@@ -1,0 +1,47 @@
+name: Import animation development branch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-animation.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: import-animation
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import pinned source history
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch=experiment/3d-cpu-render
+          expected=00cfdbe1c48d324d745bdc7a145f7cf94d7d19de
+          git fetch --no-tags https://github.com/trade3403/english-video.git "refs/heads/$branch"
+          test "$(git rev-parse FETCH_HEAD)" = "$expected"
+          git fsck --connectivity-only "$expected"
+          git show HEAD:LICENSE > "$RUNNER_TEMP/owner-license"
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch"; then
+            echo "Destination branch already exists; refusing overwrite"
+            exit 1
+          fi
+          git switch --detach "$expected"
+          git config user.name "trade3403"
+          git config user.email "198521124+trade3403@users.noreply.github.com"
+          if test -f LICENSE; then
+            cp LICENSE LICENSE.source
+            git add LICENSE.source
+          fi
+          cp "$RUNNER_TEMP/owner-license" LICENSE
+          git add LICENSE
+          git commit -m "Reserve original project rights; preserve third-party licenses"
+          git merge-base --is-ancestor "$expected" HEAD
+          git push origin "HEAD:refs/heads/$branch"
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "Imported source $expected; destination $(git rev-parse HEAD)"
