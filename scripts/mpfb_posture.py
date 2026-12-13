@@ -78,13 +78,39 @@ for r,rig in rigs.items():
     upper=[rig.pose.bones["upperarm01."+side] for side in ("L","R")]
     # Locate outer arm in camera coordinates, not by assuming left/right staging.
     selected=max(upper,key=lambda b:side_sign*(rig.matrix_world@b.tail-centers[r]).dot(right))
-    candidates=[b for b in selected.children if "lowerarm" in b.name.lower() or "forearm" in b.name.lower()]
+    # MPFB splits the upper arm into multiple deform segments. Traverse only
+    # same-side upper-arm segments and stop at the proximal forearm.
+    side=selected.name.rsplit(".",1)[-1]
+    queue=[(selected,[selected.name])]
+    visited=set()
+    candidates=[]
+    audit=[]
+    while queue:
+        parent,path=queue.pop(0)
+        assert parent.name not in visited,(r,parent.name,"repeated bone")
+        visited.add(parent.name)
+        for child in parent.children:
+            stem,sep,suffix=child.name.lower().rpartition(".")
+            kind=("upper" if stem.startswith("upperarm") else
+                  "forearm" if stem.startswith(("lowerarm","forearm")) else "other")
+            child_path=path+[child.name]
+            same_side=bool(sep and suffix==side.lower())
+            audit.append({"path":child_path,"kind":kind,"same_side":same_side,
+                          "deform":bool(child.bone.use_deform)})
+            if not same_side:continue
+            if kind=="upper":
+                queue.append((child,child_path))
+            elif kind=="forearm":
+                candidates.append((child,child_path))
     report["bones"][r]={"upper":selected.name,"children":[b.name for b in selected.children],
-        "candidate_forearms":[b.name for b in candidates]}
+        "hierarchy_audit":audit,"candidate_forearms":[b.name for b,path in candidates]}
     save()
     assert len(candidates)==1,(r,report["bones"][r])
-    bone=candidates[0]
-    assert not bone.constraints
+    bone,path=candidates[0]
+    report["bones"][r]["selected_path"]=path
+    save()
+    assert bone.bone.use_deform and not bone.constraints,(r,bone.name)
+    print("POSTURE_BONE_PATH",r,json.dumps(path),flush=True)
     bones[r]=bone
     report["bones"][r]["selected"]=bone.name
     report["bones"][r]["rotation_mode_before"]=bone.rotation_mode
