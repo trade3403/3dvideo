@@ -78,10 +78,17 @@ for role in roles:
         continue
     original_mute=bool(key.mute)
     basis=keys.key_blocks[0]
-    local=np.asarray([tuple(v.co) for v in body.data.vertices],dtype=np.float64)
+    source_local=np.asarray([tuple(v.co) for v in body.data.vertices],dtype=np.float64)
     shape_delta=np.asarray([tuple(key.data[i].co-basis.data[i].co)
                             for i in range(len(body.data.vertices))],dtype=np.float64)
-    finite=np.isfinite(shape_delta).all()
+    # Evaluated modifiers can change vertex count; compare A/B on evaluated topology
+    # and keep source shape-key vertex indices in a separate diagnostic list.
+    update(1)
+    initial_eval=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    initial_mesh=initial_eval.to_mesh()
+    local=np.asarray([tuple(v.co) for v in initial_mesh.vertices],dtype=np.float64)
+    initial_eval.to_mesh_clear()
+    finite=np.isfinite(shape_delta).all() and np.isfinite(local).all()
     if not finite:
         report["problems"].append(role+" mouthClose contains non-finite shape deltas")
         continue
@@ -110,7 +117,7 @@ for role in roles:
         finally:
             key.mute=original_mute
             bpy.context.view_layer.update()
-        if active.shape!=muted.shape or not np.isfinite(active).all() or not np.isfinite(muted).all():
+        if active.shape!=muted.shape or active.shape[0]!=len(local) or not np.isfinite(active).all() or not np.isfinite(muted).all():
             report["problems"].append(role+" invalid evaluated mesh at frame "+str(frame))
             break
         delta=np.linalg.norm(active-muted,axis=1)
@@ -141,6 +148,8 @@ for role in roles:
     frame_worst=max(frame_max,key=lambda x:x["max_world_delta"])
     order=np.argsort(max_per_vertex)
     top_ids=order[-20:][::-1]
+    source_norm=np.linalg.norm(shape_delta,axis=1)
+    source_top_ids=np.argsort(source_norm)[-20:][::-1]
     zmin,zmax=float(local[:,2].min()),float(local[:,2].max())
     xmin,xmax=float(local[:,0].min()),float(local[:,0].max())
     zspan=max(zmax-zmin,1e-12)
@@ -166,9 +175,12 @@ for role in roles:
              "affected_vertices_over_tolerance":int(np.count_nonzero(max_per_vertex>TOL)),
              "worst_frame":frame_worst,"frame_samples":frame_max},
          "lower_face_bands":bands,
-         "top_vertices":[{"index":int(i),"local_coordinate":local[i].tolist(),
-                          "max_world_delta":float(max_per_vertex[i]),
-                          "shape_key_delta":shape_delta[i].tolist()} for i in top_ids],
+         "top_evaluated_vertices":[{"evaluated_index":int(i),"local_coordinate":local[i].tolist(),
+                                    "max_world_delta":float(max_per_vertex[i])} for i in top_ids],
+         "top_source_shape_key_vertices":[{"source_index":int(i),"local_coordinate":source_local[i].tolist(),
+                                           "shape_key_delta":shape_delta[i].tolist(),
+                                           "shape_key_delta_length":float(source_norm[i])}
+                                          for i in source_top_ids],
          "diagnostic_only":True}
     report["characters"][role]=row
     if row["evaluated_world_delta"]["max"]<=TOL:
