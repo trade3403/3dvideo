@@ -1,0 +1,73 @@
+name: MPFB controlled render benchmark
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-render-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-lookdev
+          run-id: 49053501817
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Compare identical portrait frames on one CPU runner
+        run: |
+          mkdir -p output
+          cat > benchmark.py <<'PY'
+          import bpy, time, json, os, numpy as np
+          s=bpy.context.scene
+          assert s.render.engine=="CYCLES"
+          assert s.cycles.device=="CPU"
+          assert s.render.resolution_x==640 and s.render.resolution_y==640
+          body=bpy.data.objects["HumanPrototype"]
+          skin=body.data.materials[0].node_tree.nodes.get("Principled BSDF")
+          original=float(skin.inputs["Subsurface Weight"].default_value)
+          assert original>0
+          s.cycles.use_denoising=False
+          s.cycles.use_adaptive_sampling=False
+          s.cycles.seed=42
+          s.cycles.use_animated_seed=False
+          def render(label, samples, sss, frame):
+              s.cycles.samples=samples
+              skin.inputs["Subsurface Weight"].default_value=sss
+              s.frame_set(frame)
+              path=os.path.abspath(f"output/{label}_{frame}.png")
+              s.render.filepath=path
+              t=time.monotonic()
+              bpy.ops.render.render(write_still=True)
+              elapsed=time.monotonic()-t
+              im=bpy.data.images.load(path,check_existing=False)
+              arr=np.empty(len(im.pixels),dtype=np.float32)
+              im.pixels.foreach_get(arr)
+              arr=arr.reshape(-1,4)[:,:3].copy()
+              bpy.data.images.remove(im)
+              assert np.isfinite(arr).all() and arr.std()>.01
+              return elapsed,arr
+          results=[]
+          # Warm up the same scene, then compare three settings at two speech poses.
+          render("warmup",4,original,4)
+          for frame in (4,28):
+              baseline,ref=render("baseline32",32,original,frame)
+              results.append(dict(frame=frame,variant="baseline32",seconds=baseline,mae=0,speedup=1))
+              for label,n,sss in [("samples16",16,original),("samples8",8,original),("samples16_no_sss",16,0)]:
+                  elapsed,arr=render(label,n,sss,frame)
+                  results.append(dict(frame=frame,variant=label,seconds=elapsed,mae=float(np.abs(arr-ref).mean()),speedup=baseline/elapsed))
+          report=dict(blender=bpy.app.version_string,threads=s.render.threads,reference="32 samples, original SSS; not ground truth",results=results)
+          json.dump(report,open("output/benchmark.json","w"),indent=2)
+          print(json.dumps(report))
+          PY
+          blender -b previous/talking.blend --python-exit-code 1 --python benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-render-benchmark
+          path: output/
