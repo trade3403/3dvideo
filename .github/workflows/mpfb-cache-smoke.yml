@@ -1,0 +1,26 @@
+name: MPFB cache reuse smoke test
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-cache-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and validate pinned public inputs
+        uses: ./.github/actions/cached-mpfb
+      - name: Verify tool and asset availability without rendering
+        run: |
+          set -euo pipefail
+          blender --version
+          blender -b --factory-startup --python-exit-code 1 --python-expr 'import bpy,numpy; assert bpy.app.version[:3] == (5,0,1); print("CACHE_REUSE_SMOKE_OK")'
+          test "$(git -C mpfb2 rev-parse HEAD)" = 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+          echo 'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107  assets.zip' | sha256sum -c
+          du -sh .ci-cache/blender .ci-cache/mpfb
+          echo 'Check the two cache-hit lines from the composite action to distinguish a hit from a rebuilt cache.'
