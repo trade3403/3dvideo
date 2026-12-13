@@ -1,0 +1,44 @@
+name: MPFB verified four-hand detail review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-hand-detail-review.yml'
+      - 'scripts/mpfb_hand_detail_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_hand_detail_review.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify original and four-hand candidate scenes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16702461834 1421dfc12cefffb3cb15104c0cc436d11233efa8cf4992b3ffd85b0020880394 previous
+          fetch 16697709351 8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6 coverage
+          echo '5b1f6716f17a1dc214c4943f3e09658aa7c6af6153d1b5a35cc8bdaf29c21122  previous/inner-hand-candidate.blend' | sha256sum -c
+          echo 'f6134ba4c77e4646c0202377428f549b75b4d97dcf0bc12441c428583cf3a6cf  coverage/clean-coverage.blend' | sha256sum -c
+      - run: |
+          sha256sum previous/inner-hand-candidate.blend coverage/clean-coverage.blend > source-sha256.txt
+          blender -b --python-exit-code 1 --python scripts/mpfb_hand_detail_review.py
+          sha256sum -c source-sha256.txt
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["reload_camera_checks"]==185 and len(r["renders"])==8'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-hand-detail-review
+          path: output/
+          if-no-files-found: warn
