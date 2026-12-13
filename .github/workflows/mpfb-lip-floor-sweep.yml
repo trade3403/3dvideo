@@ -21,7 +21,7 @@ jobs:
         with:
           name: mpfb-oral-rigid
           run-id: 49103403149
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: previous
       - name: Verify candidate and syntax
         run: |
