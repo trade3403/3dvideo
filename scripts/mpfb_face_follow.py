@@ -29,6 +29,12 @@ def distance(a,b):
     return max((x-y).length for x,y in zip(a,b))
 def coords(o):
     return [v.co.copy() for v in o.data.vertices]
+def evaluated_keys(key_data, depsgraph):
+    return key_data.evaluated_get(depsgraph).key_blocks
+def expression_values(key_data, depsgraph):
+    return {k.name:float(k.value) for k in evaluated_keys(key_data,depsgraph)
+            if k.name.startswith("!ex-")}
+DRIVER_TOLERANCE = 1e-5
 def render(name):
     s.render.filepath=str(out/(name+".png"))
     bpy.ops.render.render(write_still=True)
@@ -118,8 +124,8 @@ for role in roles:
 for f in range(1,186):
     update(f)
     for role in roles:
-        keys=bpy.data.objects[role].data.shape_keys.key_blocks
-        samples[role][f]={k.name:float(k.value) for k in keys if k.name.startswith("!ex-")}
+        source=bpy.data.objects[role].data.shape_keys
+        samples[role][f]=expression_values(source,bpy.context.evaluated_depsgraph_get())
 for role in roles:
     update(13)
     body=bpy.data.objects[role]
@@ -171,8 +177,14 @@ for role in roles:
         metrics={}
         for name,(delta,maximum) in deltas.items():
             k=ob.shape_key_add(name=name)
-            k.slider_min=source.key_blocks[name].slider_min
-            k.slider_max=source.key_blocks[name].slider_max
+            # Animated source values can extend marginally outside the UI slider range.
+            # Preserve observed signed values rather than letting a driven key clamp.
+            observed=[v[name] for v in samples[role].values()]
+            src=source.key_blocks[name]
+            k.slider_min=min(src.slider_min,min(observed),0.0)
+            k.slider_max=max(src.slider_max,max(observed),1.0)
+            assert k.slider_min <= min(observed)+1e-7
+            assert k.slider_max >= max(observed)-1e-7
             for i,v in enumerate(delta):
                 k.data[i].co=basis.data[i].co+v
             fc=k.driver_add("value")
@@ -195,15 +207,52 @@ for role in roles:
     # Numeric driver checks on the entire dialogue and evaluated peak displacements.
     for asset in ("eyebrow001","eyelashes01"):
         ob=bpy.data.objects[role+"."+asset]
-        keys=ob.data.shape_keys.key_blocks
-        error=0
+        target=ob.data.shape_keys
+        names=[k.name for k in list(target.key_blocks)[1:]]
+        assert names,ob.name
+        worst={"error":0.0}
+        drift={"error":0.0}
+        raw_worst={"error":0.0}
+        invalid=set()
         for f,values in samples[role].items():
             update(f)
-            for k in list(keys)[1:]:
-                error=max(error,abs(k.value-values[k.name]))
-        row["accessories"][asset]["max_driver_error"]=error
-        if error>1e-5:
-            report["problems"].append(ob.name+" driver mismatch")
+            depsgraph=bpy.context.evaluated_depsgraph_get()
+            src_eval=evaluated_keys(source,depsgraph)
+            dst_eval=evaluated_keys(target,depsgraph)
+            for name in names:
+                expected=float(src_eval[name].value)
+                actual=float(dst_eval[name].value)
+                raw_source=float(source.key_blocks[name].value)
+                raw_target=float(target.key_blocks[name].value)
+                err=abs(actual-expected)
+                assert all(math.isfinite(x) for x in (expected,actual,raw_source,raw_target))
+                details=dict(frame=f,key=name,source=expected,target=actual,
+                             source_raw=raw_source,target_raw=raw_target,
+                             baseline=values[name],
+                             slider_min=float(target.key_blocks[name].slider_min),
+                             slider_max=float(target.key_blocks[name].slider_max))
+                if err>worst["error"]:
+                    worst=dict(details,error=err)
+                raw_err=abs(raw_target-raw_source)
+                if raw_err>raw_worst["error"]:
+                    raw_worst=dict(details,error=raw_err)
+                source_err=abs(expected-values[name])
+                if source_err>drift["error"]:
+                    drift=dict(details,error=source_err)
+            for fc in target.animation_data.drivers:
+                if not fc.driver.is_valid:
+                    invalid.add(fc.data_path)
+        metrics=row["accessories"][asset]
+        metrics["max_driver_error"]=worst["error"]
+        metrics["worst_evaluated_driver_sample"]=worst
+        metrics["worst_raw_driver_sample"]=raw_worst
+        metrics["worst_source_animation_drift"]=drift
+        metrics["invalid_drivers"]=sorted(invalid)
+        metrics["driver_tolerance"]=DRIVER_TOLERANCE
+        if worst["error"]>DRIVER_TOLERANCE or invalid:
+            report["problems"].append(ob.name+" evaluated driver mismatch or invalid driver")
+        if drift["error"]>DRIVER_TOLERANCE:
+            report["problems"].append(ob.name+" source animation changed")
     peak=max(samples[role],key=lambda f:max(samples[role][f]["!ex-eyeBlinkLeft"],samples[role][f]["!ex-eyeBlinkRight"]))
     row["blink_frames"]["peak"]=peak
     update(peak)
