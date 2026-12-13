@@ -1,0 +1,134 @@
+name: MPFB visual repair and still review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-visual-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Diagnose and frame actual evaluated human meshes
+        run: |
+          mkdir -p output
+          cat > repair.py <<'PY'
+          import bpy, json, os
+          from mathutils import Vector
+          from bpy_extras.object_utils import world_to_camera_view
+          s=bpy.context.scene
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          def points(o):
+              e=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              return [e.matrix_world @ v.co for v in e.data.vertices]
+          def bounds(p):
+              return [[min(v[i] for v in p) for i in range(3)],[max(v[i] for v in p) for i in range(3)]]
+          bodies=[bpy.data.objects[n] for n in ("Alex","Emma")]
+          report={"original_camera":list(s.camera.location),"objects":[]}
+          for o in s.objects:
+              report["objects"].append(dict(name=o.name,type=o.type,location=list(o.matrix_world.translation),dimensions=list(o.dimensions),parent=o.parent.name if o.parent else None))
+          # Hide unverified procedural accessories for an unobstructed anatomy test.
+          for o in s.objects:
+              if o not in bodies and o.type in {"MESH","CURVE","SURFACE","FONT"}:
+                  o.hide_render=True
+              if o.type=="LIGHT": o.hide_render=True
+          heads=[]
+          for o in bodies:
+              p=points(o)
+              lo,hi=bounds(p)
+              h=hi[2]-lo[2]
+              assert h>0.01 and h<100,(o.name,h)
+              # Uppermost 14 percent of the actual evaluated human, not rig coordinates.
+              hp=[v for v in p if v.z>hi[2]-.14*h]
+              assert len(hp)>100
+              heads.append(hp)
+              report[o.name]={"body_bounds":[lo,hi],"head_bounds":bounds(hp)}
+          # Reposition entire character hierarchies in world space, preserving rig transforms.
+          centers=[sum(p,Vector())/len(p) for p in heads]
+          heights=[report[o.name]["body_bounds"][1][2]-report[o.name]["body_bounds"][0][2] for o in bodies]
+          spacing=max(heights)*.32
+          roots=[]
+          for o in bodies:
+              root=o
+              while root.parent: root=root.parent
+              roots.append(root)
+          assert roots[0]!=roots[1]
+          for root,c,x in zip(roots,centers,[-spacing/2,spacing/2]):
+              m=root.matrix_world.copy()
+              m.translation+=Vector((x-c.x,-c.y,centers[0].z-c.z))
+              root.matrix_world=m
+          bpy.context.view_layer.update()
+          heads=[]
+          for o in bodies:
+              p=points(o); lo,hi=bounds(p)
+              heads.append([v for v in p if v.z>hi[2]-.14*(hi[2]-lo[2])])
+          allp=heads[0]+heads[1]
+          lo,hi=bounds(allp)
+          target=Vector(tuple((a+b)/2 for a,b in zip(lo,hi)))
+          width=hi[0]-lo[0]; height=hi[2]-lo[2]
+          s.render.resolution_x=960
+          s.render.resolution_y=540
+          s.render.resolution_percentage=100
+          bpy.ops.object.camera_add(location=target+Vector((0,-max(width,height)*5,0)))
+          cam=bpy.context.object
+          cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+          cam.data.type="ORTHO"
+          cam.data.ortho_scale=max(width,height*960/540)*1.35
+          cam.data.clip_end=1000
+          cam.data.clip_start=.001
+          s.camera=cam
+          bpy.context.view_layer.update()
+          for o,p in zip(bodies,heads):
+              uv=[world_to_camera_view(s,cam,v) for v in p]
+              assert all(.01<v.x<.99 and .01<v.y<.99 and v.z>0 for v in uv),o.name
+              report[o.name]["projected_head_bounds"]=bounds(uv)
+          scale=max(width,height)
+          for offset,power in [((1,-2,2),350),((-1,-2,1),220)]:
+              bpy.ops.object.light_add(type="AREA",location=target+Vector(offset)*scale)
+              l=bpy.context.object
+              l.data.energy=power*scale*scale
+              l.data.size=scale*2
+              l.rotation_euler=(target-l.location).to_track_quat("-Z","Y").to_euler()
+          s.render.engine="CYCLES"
+          s.cycles.device="CPU"
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          s.render.image_settings.file_format="PNG"
+          report["review_only"]=True
+          report["accessories_hidden"]=True
+          json.dump(report,open("output/geometry.json","w"),indent=2)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/repaired.blend"))
+          s.render.filepath=os.path.abspath("output/dual-front.png")
+          bpy.ops.render.render(write_still=True)
+          for o,p in zip(bodies,heads):
+              lo,hi=bounds(p)
+              c=Vector(tuple((a+b)/2 for a,b in zip(lo,hi)))
+              span=max(hi[0]-lo[0],hi[2]-lo[2])
+              for side,sign in [("front",-1),("reverse",1)]:
+                  cam.location=c+Vector((0,sign*span*5,0))
+                  cam.rotation_euler=(c-cam.location).to_track_quat("-Z","Y").to_euler()
+                  cam.data.ortho_scale=span*1.4
+                  s.render.resolution_x=640
+                  s.render.resolution_y=640
+                  s.render.filepath=os.path.abspath("output/"+o.name+"-"+side+".png")
+                  bpy.ops.render.render(write_still=True)
+          PY
+          blender -b previous/face1.blend --python-exit-code 1 --python repair.py
+          test -s output/dual-front.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-visual-review
+          path: output/
+          if-no-files-found: error
