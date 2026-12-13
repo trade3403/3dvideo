@@ -1,0 +1,39 @@
+name: MPFB official oral lookdev
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-oral-lookdev.yml'
+      - 'scripts/mpfb_oral_lookdev.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cached-mpfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-face-follow
+          run-id: 49100004789
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Verify source fixture and script
+        run: |
+          echo 'e68567800914028fbfa690cfd59943f4010311572ec8951cef0a199b6220220c  previous/face-follow.blend' | sha256sum -c
+          python3 -m py_compile scripts/mpfb_oral_lookdev.py
+      - name: Add official teeth and tongue and validate oral animation
+        run: |
+          blender -b previous/face-follow.blend --python-exit-code 1 --python scripts/mpfb_oral_lookdev.py
+          test -s output/report.json
+          test -s output/oral-lookdev.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-oral-lookdev
+          path: output/
+          if-no-files-found: warn
