@@ -1,0 +1,40 @@
+name: MPFB mouthClose lip deformation diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-lip-diagnostic.yml'
+      - 'scripts/mpfb_lip_diagnostic.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cached-mpfb
+      - name: Download verified rigid oral candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: mpfb-oral-rigid
+          run-id: 49101933606
+          github-token: \${{ github.token }}
+          path: previous
+      - name: Verify candidate and diagnostic syntax
+        run: |
+          echo '37eff54610f2d67b25109aa1e2f87136b1845cea132ecdc92184845228f64048  previous/oral-rigid.blend' | sha256sum -c
+          python3 -m py_compile scripts/mpfb_lip_diagnostic.py
+      - name: Compare mouthClose active and muted without changing source animation
+        run: |
+          blender -b previous/oral-rigid.blend --python-exit-code 1 --python scripts/mpfb_lip_diagnostic.py
+          test -s output/report.json
+          test -s output/lip-diagnostic-dual.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-lip-diagnostic
+          path: output/
+          if-no-files-found: warn

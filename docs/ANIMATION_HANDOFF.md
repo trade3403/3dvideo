@@ -2,6 +2,13 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第九轮：双 CI 通过及闭嘴唇形诊断（2026-12-13）
+- Run 49101933606/job 151041819048 success；Blender缓存 action、下载前轮场景、语法检查、185帧刚性牙齿拟合及产物上传全部 success。artifact 16670892465（52,815,656 bytes，SHA256 29de40880f7cdbed7ae0d2484d6de530a5697b11578ad2745cbe8aa6fd2d0207），oral-rigid.blend SHA256 37eff54610f2d67b25109aa1e2f87136b1845cea132ecdc92184845228f64048。report diagnostic_pass=true；Alex/Emma各33个牙齿连通组件、185帧烘焙；最大边长相对误差0.0004454/0.0005064，最大拟合位置误差2.9842e-7/3.0703e-7，源动画漂移0，均通过既定阈值。
+- Run 49101880143/job 151041647600 success；眉睫驱动、发际线清理及185帧回归全部 success。artifact 16671550507（47,832,504 bytes，SHA256 ccbfbc88c7d38c7d94d250645483d2d6f0465cbbd59ce5548bb23d7134e42cbf），face-follow.blend SHA256 1ff8f9d5d3214f27812f56383c22d48be2d610a0523e3491756e92cc17ee36e5。两角色眉毛/睫毛driver最大误差<=7.4506e-9，无invalid drivers，源动画漂移0；Alex/Emma眨眼睫毛世界位移0.0155207/0.0146485。实际查看PNG，发际线旧附件清理有效，闭眼睫毛跟随可见。
+- 实际查看 oral-rigid artifact 图：牙齿刚性拟合数值通过，但 quiet-mouthClose-muted 图的唇形明显比 mouthClose active/rigid 图自然；说明残余缺陷在原始身体网格 !ex-mouthClose 嘴唇形变，而非牙齿几何。rigid report visual_acceptance=false、collision_test=false、production_rig=false；不能宣称人物视觉验收或制作级控制器完成。
+- 新增 scripts/mpfb_lip_diagnostic.py 与 .github/workflows/mpfb-lip-diagnostic.yml：基于已校验 oral-rigid.blend（SHA256见上）对Alex/Emma全185帧逐帧比较 mouthClose active 与临时 muted 的 evaluated world vertices，统计受影响顶点、下脸分带、最大/p95位移和最差帧，渲染闭嘴A/B及jaw peak对照；只临时切换 mute，finally恢复，不改shape key值、动作或原始资产。该诊断不做自动形变修复，不放宽验收阈值。
+- 本轮 CI/缓存结果已记录。下一步执行 lip diagnostic CI，按受影响顶点与帧定位嘴唇区域；再设计局部校正候选，保持原始表情动画不变，进行185帧驱动/碰撞及视觉回归。视觉、碰撞和 production rig 尚未验收，暂不进入最终长片渲染。
+
 ## 第八轮：缓存校验网络故障修复（2026-12-13）
 - 重新查询全部当前 CI：49100004789 / 49100362964 / 49100726538 success；最新刚性牙齿 49101435573/job 151040216705 completed/failure。Blender 缓存真实命中，374117786 bytes，restore 子步骤1820ms；后续 download.blender.org 的 blender-5.0.1.sha256 请求 HTTP 403/curl exit22，导致 MPFB缓存/模型下载/口腔测试均 skipped，产物列表为空。并非牙齿算法失败，未修改牙齿脚本。
 - 修复 shared cached-mpfb/action.yml：支持 Git 内固定 checksum 文件；当前尚未取得可信的实际哈希（官方目录确认清单存在，直接读取失败），不能虚构或用缓存文件自算哈希当信任依据。未锁定时按官网、官方镜像 mirror.blender.org、南京大学及浙江大学公开镜像顺序读取有效清单，验证文件名/64位哈希；全部失败则拒绝执行。已有缓存仍须 sha256sum 校验；需要重建时尝试多个下载源、逐次校验；记录 BLENDER_CHECKSUM_SOURCE、BLENDER_VERIFIED_SHA256，后续从成功日志固定可信发布哈希进Git，之后热缓存无需访问清单。未改变缓存key、现有验收标准或素材锁定。修改当前刚性牙齿 workflow 触发路径，但共享 action 本身也匹配面部 workflow 触发条件，因此两个工作流均被触发。
