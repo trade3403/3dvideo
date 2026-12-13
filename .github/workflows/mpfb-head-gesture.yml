@@ -1,0 +1,37 @@
+name: MPFB dialogue head gesture and oral contact regression
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-head-gesture.yml'
+      - 'scripts/mpfb_head_gesture.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_head_gesture.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify and extract head-local candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16679877393/zip -o candidate.zip
+          echo '4d0b9ec932b2b4c2ca16a19af799038401fa97799aa9888ba8819aab7760104e  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/head-local.blend
+      - run: |
+          blender -b previous/head-local.blend --python-exit-code 1 --python scripts/mpfb_head_gesture.py
+          test -s output/report.json
+          test -s output/head-gesture.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-head-gesture
+          path: output/
+          if-no-files-found: warn
