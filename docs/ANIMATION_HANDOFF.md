@@ -2,11 +2,15 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第十三轮：舌头几何间隙参数实验（2026-12-13）
+- Run 49105580760/job 151053312370 全部 success；缓存双命中、Git lock 校验通过。artifact 16671869334 / 6675 bytes / SHA256 ff51252ab436e07017a1bc851db985e628ea92f1cd0cf500bac954a88ec4bc19。实际日志 ORAL_CONTACT_SUMMARY：Alex牙舌最大860对/frame60、Emma880对/frame140，均185/185帧有交叉；Alex身体-牙齿0，Emma最大59对/frame129且185/185帧有交叉；两人身体-舌头均0。交叉面配对计数不等于穿透深度、接触可能正常；尚未下载本轮JSON，日志已核实。
+- 新增 scripts/mpfb_tongue_clearance.py 和 .github/workflows/mpfb-tongue-clearance.yml，锁定同一 lip-corrective.blend，复用 BVHTree；185帧比较9组假设舌头中心缩放和世界+Y后移（0/2/4mm，比例85–100%），复现原始860/880峰值才允许继续；选择条件为不新增身体-舌头交叉、最大位移<=.008 scene units、峰值不增加且总牙舌交叉减少。仅评估临时顶点数组，不保存模型或修改源动作。+Y 后移是依据原场景正面朝-Y的假设，尚未验证头部局部坐标，毫米值假定米制；参数是实验选择而非解剖验收。Emma身体-牙齿交叉单独待处理。若无合格候选，不强行选择；后续需局部空间校正、视觉与口型验证。
+ 
 ## 第十二轮：双人预览验收与口腔表面交叉诊断（2026-12-13）
 - Run 49104209317 四分片与合成全部 success，artifact 16671833494 / 190216 bytes / SHA256 c6f311bcb3acbe6dd80d7573b45d555a282bcdf6dafae942a2b7e66ddab6c4eb，已实际下载、校验、ffprobe及全视频FFmpeg解码，MP4 SHA256 7597b6e35c02421a9571d7cccabb8e8455f474b83906eca6f9f5de999e337b90。960x540 H264/AAC，185帧24fps，视频7.708333s、音轨7.708s，Alex/Emma说话jaw峰值 .499/.5524、另一角色 .03。四分片渲染总1569.46s、并行跨度485.47s，无串行对照。实际查看2fps抽帧拼图，双人清晰、口型变化可见、身体动作很少、背景简单、皮肤塑料感；未听审音频或验证音素同步。非成片验收。
 - Run 49104150588 success；artifact 16672216862 SHA256 06b4ac5e88ef438fc56686f573988837396f3673b20e96d3656742961a322064，实际下载校验报告，10/20/30/40%残余形变两角色均通过185帧几何和驱动检查，源动作漂移0。未进行该组图片视觉选型，不选定生产比例。
 - 新增 scripts/mpfb_oral_contact.py 与 workflow，复用已验证 lip-corrective.blend，使用 Blender mathutils BVHTree 对185帧每个角色 body/teeth_rigid/tongue01 的三角面交叉进行逐帧检测，记录交叉面数、峰值帧及表情，未修改模型。BVH overlap 不是有符号穿透深度，接触可能正常，body含内部口腔面，不能据此声称无穿模；诊断通过仅指执行完整。下一步依据报告定位实际交叉，再做局部修复和视觉复核；暂不扩大到30秒。
-- 功能 CL 0768fd7ff4c7c46126c243f2c9ca668fcd2b5e92 已提交；push CI [49105580760](https://github.com/trade3403/3dvideo/actions/runs/49105580760)，最新查询 job 151053312370 / in_progress。未确认交叉诊断结果，不重复触发。
+- 功能 CL 0768fd7ff4c7c46126c243f2c9ca668fcd2b5e92 已提交；push CI [49105580760](https://github.com/trade3403/3dvideo/actions/runs/49105580760)，job 151053312370 已完成 success，结果见第十三轮；不重复触发。
  
 ## 第十一轮：新版双人185帧有声预览（2026-12-13）
 - 实际下载并核验闭唇修复 artifact 16671527628、场景 SHA256 a547bcd831595a5bf0bf6cc320e3961ddc7d4aa7217a4fdaab41593c4abce261。双人图可见发际线清理、闭唇噘嘴减轻，仍略有唇缝、姿势僵硬、皮肤质感不足；仅允许有界动态预览，非最终视觉或碰撞验收。历史音频从旧仓库 run 49055455321/artifact 16651672406 实际下载，ZIP SHA256 de74b14dfea2f72d45a54caac0b413e99e66a9c680364bb8cf4ba39600d839ec；WAV 24000Hz mono 185000 samples，7.708333s；WAV SHA256 fbbf86f4c2c4e3809222ffa41793dda5af7117841482eed656c1dbc52e37a995；timeline SHA256 33d2c21b6d1d2af16aa0d40681d77b9ff055243c4bf5a1d5f3768b3dc0593352。旧仓库只读。

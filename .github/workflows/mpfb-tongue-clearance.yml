@@ -1,0 +1,35 @@
+name: MPFB bounded tongue clearance sweep
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-tongue-clearance.yml'
+      - 'scripts/mpfb_tongue_clearance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_tongue_clearance.py
+      - uses: ./.github/actions/cached-mpfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-lip-corrective
+          run-id: 49103403175
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          echo 'a547bcd831595a5bf0bf6cc320e3961ddc7d4aa7217a4fdaab41593c4abce261  previous/lip-corrective.blend' | sha256sum -c
+          blender -b previous/lip-corrective.blend --python-exit-code 1 --python scripts/mpfb_tongue_clearance.py
+          test -s output/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-tongue-clearance
+          path: output/
+          if-no-files-found: error
