@@ -1,0 +1,44 @@
+name: MPFB original interior backdrop lookdev
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-interior-lookdev.yml'
+      - 'scripts/mpfb_interior_lookdev.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_interior_lookdev.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify four-hand candidate and approved diagnostic reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16702461834 1421dfc12cefffb3cb15104c0cc436d11233efa8cf4992b3ffd85b0020880394 previous
+          fetch 16697709351 8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6 coverage
+          fetch 16703506243 d595362f473e998fe0bb91e0087bd1e147dae26016b0c87b7dabb1f6c8ac6d23 review
+          echo '5b1f6716f17a1dc214c4943f3e09658aa7c6af6153d1b5a35cc8bdaf29c21122  previous/inner-hand-candidate.blend' | sha256sum -c
+          echo 'f6134ba4c77e4646c0202377428f549b75b4d97dcf0bc12441c428583cf3a6cf  coverage/clean-coverage.blend' | sha256sum -c
+      - run: |
+          blender -b previous/inner-hand-candidate.blend --python-exit-code 1 --python scripts/mpfb_interior_lookdev.py
+          test -s output/interior-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["depth_checks"])==369 and len(r["camera_checks"])==185 and len(r["geometry_checks"])==5 and len(r["renders"])==6'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-interior-lookdev
+          path: output/
+          if-no-files-found: warn
