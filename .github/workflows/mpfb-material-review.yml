@@ -1,0 +1,117 @@
+name: MPFB wardrobe and material review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-material-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-eye-repair
+          run-id: 49057498230
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          mkdir -p output
+          cat > review.py <<'PY'
+          import bpy,json,os
+          from mathutils import Vector
+          s=bpy.context.scene
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          bodies=[bpy.data.objects[n] for n in ("Alex","Emma")]
+          report=[]
+          def material(name,color,roughness):
+              m=bpy.data.materials.new(name)
+              m.use_nodes=True
+              p=m.node_tree.nodes.get("Principled BSDF")
+              p.inputs["Base Color"].default_value=(*color,1)
+              p.inputs["Roughness"].default_value=roughness
+              return m,p
+          def render(name):
+              s.render.filepath=os.path.abspath("output/"+name+".png")
+              bpy.ops.render.render(write_still=True)
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          render("01-eye-baseline")
+          for o in list(s.objects):
+              if o.name.startswith("TorsoGarment"):
+                  bpy.data.objects.remove(o,do_unlink=True)
+          allheads=[]
+          for body,color,skin in zip(bodies,[(.025,.07,.14),(.28,.045,.055)],[(.48,.29,.20),(.55,.34,.25)]):
+              e=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              pts=[e.matrix_world @ v.co for v in e.data.vertices]
+              lo=Vector(tuple(min(v[i] for v in pts) for i in range(3)))
+              hi=Vector(tuple(max(v[i] for v in pts) for i in range(3)))
+              h=hi.z-lo.z
+              head=[v for v in pts if v.z>hi.z-.14*h]
+              allheads.extend(head)
+              cx=sum(v.x for v in head)/len(head)
+              selected=[p for p in e.data.polygons if all(hi.z-.36*h<pts[i].z<hi.z-.15*h and abs(pts[i].x-cx)<.13*h for i in p.vertices)]
+              assert len(selected)>20
+              used=sorted({i for p in selected for i in p.vertices})
+              idx={i:j for j,i in enumerate(used)}
+              normal=e.matrix_world.to_3x3().inverted().transposed()
+              verts=[pts[i]+(normal @ e.data.vertices[i].normal).normalized()*.002*h for i in used]
+              mesh=bpy.data.meshes.new(body.name+"TorsoPreview")
+              mesh.from_pydata(verts,[],[[idx[i] for i in p.vertices] for p in selected])
+              mesh.update()
+              ob=bpy.data.objects.new(body.name+"TorsoPreview",mesh)
+              s.collection.objects.link(ob)
+              m,p=material(body.name+"Fabric",color,.85)
+              p.inputs["Sheen Weight"].default_value=.2
+              mesh.materials.append(m)
+              for poly in mesh.polygons: poly.use_smooth=True
+              world=ob.matrix_world.copy()
+              ob.parent=body
+              bpy.context.view_layer.update()
+              ob.matrix_world=world
+              bpy.context.view_layer.update()
+              err=max((ob.matrix_world @ v.co-w).length for v,w in zip(mesh.vertices,verts))
+              assert err<.0001*h
+              m,p=material(body.name+"SkinPreview",skin,.48)
+              p.inputs["Subsurface Weight"].default_value=.06
+              p.inputs["Subsurface Radius"].default_value=(1,.45,.25)
+              nodes=m.node_tree.nodes
+              links=m.node_tree.links
+              noise=nodes.new("ShaderNodeTexNoise")
+              noise.inputs["Scale"].default_value=150
+              noise.inputs["Detail"].default_value=2
+              bump=nodes.new("ShaderNodeBump")
+              bump.inputs["Strength"].default_value=.12
+              bump.inputs["Distance"].default_value=.00012
+              links.new(noise.outputs["Fac"],bump.inputs["Height"])
+              links.new(bump.outputs["Normal"],p.inputs["Normal"])
+              body.data.materials.clear()
+              body.data.materials.append(m)
+              report.append(dict(role=body.name,garment_faces=len(selected),binding_error=err,static_torso_proxy=True))
+          render("02-material-heads")
+          cam=s.camera
+          lo=Vector(tuple(min(v[i] for v in allheads) for i in range(3)))
+          hi=Vector(tuple(max(v[i] for v in allheads) for i in range(3)))
+          target=(lo+hi)/2
+          target.z-=.16
+          cam.location=target+Vector((0,-3,0))
+          cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+          cam.data.ortho_scale=max((hi.x-lo.x)*1.35,.95)
+          render("03-upper-body")
+          json.dump(report,open("output/material-audit.json","w"),indent=2)
+          print("MATERIAL_AUDIT",json.dumps(report))
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/material-review.blend"))
+          PY
+          blender -b previous/eyes-repaired.blend --python-exit-code 1 --python review.py
+          test -s output/03-upper-body.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-material-review
+          path: output/
+          if-no-files-found: error
