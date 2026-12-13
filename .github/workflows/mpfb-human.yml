@@ -27,11 +27,20 @@ jobs:
           from mathutils import Vector
           assert bpy.app.version >= (4,2,0), bpy.app.version_string
           bpy.ops.wm.read_factory_settings(use_empty=True)
-          sys.path.insert(0,os.path.abspath("mpfb2/src"))
-          import mpfb
-          mpfb.register()
-          from mpfb.services.humanservice import HumanService
-          from mpfb.services.targetservice import TargetService
+          import addon_utils,importlib
+          repo=bpy.context.preferences.extensions.repos.get("user_default")
+          if repo is None:
+              repo=next(r for r in bpy.context.preferences.extensions.repos if not r.remote_url)
+          import shutil
+          dest=os.path.join(repo.directory,"mpfb")
+          os.makedirs(repo.directory,exist_ok=True)
+          shutil.copytree(os.path.abspath("mpfb2/src/mpfb"),dest,dirs_exist_ok=True)
+          bpy.ops.extensions.repo_refresh_all()
+          module="bl_ext."+repo.module+".mpfb"
+          addon=addon_utils.enable(module,default_set=True)
+          assert addon is not None, module
+          HumanService=importlib.import_module(module+".services.humanservice").HumanService
+          TargetService=importlib.import_module(module+".services.targetservice").TargetService
           macro=TargetService.get_default_macro_info_dict()
           macro.update(gender=.8,age=.5,weight=.45,muscle=.5)
           body=HumanService.create_human(macro_detail_dict=macro)
