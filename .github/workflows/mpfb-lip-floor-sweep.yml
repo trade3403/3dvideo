@@ -1,0 +1,40 @@
+name: MPFB mouthClose residual closure sweep
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-lip-floor-sweep.yml'
+      - 'scripts/mpfb_lip_floor_sweep.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lookdev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/cached-mpfb
+      - name: Download verified rigid oral candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: mpfb-oral-rigid
+          run-id: 49103403149
+          github-token: \${{ github.token }}
+          path: previous
+      - name: Verify candidate and syntax
+        run: |
+          echo '0ae7e350e71f23a99bffb56c87bd4b3519fe8b77db7b15d41c7fd69c1ef8fd80  previous/oral-rigid.blend' | sha256sum -c
+          python3 -m py_compile scripts/mpfb_lip_floor_sweep.py
+      - name: Sweep residual closed-lip fractions
+        run: |
+          blender -b previous/oral-rigid.blend --python-exit-code 1 --python scripts/mpfb_lip_floor_sweep.py
+          test -s output/report.json
+          test -s output/lip-floor-dual.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-lip-floor-sweep
+          path: output/
+          if-no-files-found: warn
