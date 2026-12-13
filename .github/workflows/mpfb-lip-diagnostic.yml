@@ -1,4 +1,5 @@
 name: MPFB mouthClose lip deformation diagnostic
+# Retest after separating evaluated modifier topology from source shape-key indices
 on:
   push:
     branches: [experiment/3d-cpu-render]
