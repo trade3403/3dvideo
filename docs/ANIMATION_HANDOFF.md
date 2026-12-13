@@ -2,10 +2,15 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第八轮：缓存校验网络故障修复（2026-12-13）
+- 重新查询全部当前 CI：49100004789 / 49100362964 / 49100726538 success；最新刚性牙齿 49101435573/job 151040216705 completed/failure。Blender 缓存真实命中，374117786 bytes，restore 子步骤1820ms；后续 download.blender.org 的 blender-5.0.1.sha256 请求 HTTP 403/curl exit22，导致 MPFB缓存/模型下载/口腔测试均 skipped，产物列表为空。并非牙齿算法失败，未修改牙齿脚本。
+- 修复 shared cached-mpfb/action.yml：支持 Git 内固定 checksum 文件；当前尚未取得可信的实际哈希（官方目录确认清单存在，直接读取失败），不能虚构或用缓存文件自算哈希当信任依据。未锁定时按官网、官方镜像 mirror.blender.org、南京大学及浙江大学公开镜像顺序读取有效清单，验证文件名/64位哈希；全部失败则拒绝执行。已有缓存仍须 sha256sum 校验；需要重建时尝试多个下载源、逐次校验；记录 BLENDER_CHECKSUM_SOURCE、BLENDER_VERIFIED_SHA256，后续从成功日志固定可信发布哈希进Git，之后热缓存无需访问清单。未改变缓存key、现有验收标准或素材锁定。仅修改当前刚性牙齿 workflow 触发路径以启动一次新测试，不重跑历史成功工作流。
+- 本轮修复 CL 已提交；下一步确认新 push CI 的结果、校验来源与 SHA256，再下载刚性牙齿报告/图；若仍失败依据真实日志修复。未验证牙齿形变、嘴唇及碰撞，不进入视频制作。
+
 ## 第七轮：刚性牙齿及闭嘴异常定位（2026-12-13）
 - Run 49100726538/job 151037992384 全部 success；Blender及MPFB素材缓存命中。artifact 16669704453 / 47865347 bytes / SHA256 c061999dad3213a3b82561a7f2db3553a3eb599068e104bb327e7320ebd79e71，实际下载校验并查看张嘴前后/闭嘴近景，oral-lookdev.blend SHA256 04b0fe906a586a2eed58a9aef024593693491cde278f312e4e12917d2ca4bc32。
 - 每人3868牙齿顶点、226舌头顶点，均有权重；最大驱动误差7.4505806e-9，无原动画/眉睫漂移。张嘴可见牙齿，闭嘴嘴唇明显扭曲；牙齿边长最大比 Alex6.46394/Emma7.30887，p95 1.34490/1.40357；舌头p95约1.0003/1.0004。视觉未验收，不能直接称成功成片。
-- 新增 scripts/mpfb_oral_rigid.py 和 .github/workflows/mpfb-oral-rigid.yml，复用已验证缓存及固定前轮blend。使用 NumPy SVD Kabsch 对牙齿连通岛刚性拟合、独立骨骼单权重、185帧逐帧烘焙，保留UV及材质；原牙齿仅隐藏。检查全程边长相对误差<=.005、拟合位置误差<=1e-4 scene units、源表情漂移<=1e-5；保留实际校正量。闭嘴原始/口腔附件隐藏/mouthClose muted对照，临时操作恢复，不改原始表情动画。该烘焙是有界候选，不是长片通用颌骨控制器，未验证穿模、上下牙弓相对排列或视觉。功能 CL 1f3c8393257b59a9748bd4d81af6b96cf36f0ee1 已提交；push CI [49101435573](https://github.com/trade3403/3dvideo/actions/runs/49101435573)，最新查询 job 151040216705，in_progress。需CI结果后再判定口型修复与185帧视频，不重复触发。
+- 新增 scripts/mpfb_oral_rigid.py 和 .github/workflows/mpfb-oral-rigid.yml，复用已验证缓存及固定前轮blend。使用 NumPy SVD Kabsch 对牙齿连通岛刚性拟合、独立骨骼单权重、185帧逐帧烘焙，保留UV及材质；原牙齿仅隐藏。检查全程边长相对误差<=.005、拟合位置误差<=1e-4 scene units、源表情漂移<=1e-5；保留实际校正量。闭嘴原始/口腔附件隐藏/mouthClose muted对照，临时操作恢复，不改原始表情动画。该烘焙是有界候选，不是长片通用颌骨控制器，未验证穿模、上下牙弓相对排列或视觉。功能 CL 1f3c8393257b59a9748bd4d81af6b96cf36f0ee1 已提交；push CI [49101435573](https://github.com/trade3403/3dvideo/actions/runs/49101435573)，job 151040216705 已完成 failure（缓存校验清单 HTTP403，口腔脚本未执行），见第八轮；不重复触发原失败 CL。
 
 ## 第六轮：口腔牙齿及舌头候选（2026-12-13）
 - 缓存复用 CI 49100362964 success；眉睫修复 CI 49100004789 success。实际下载 artifact 16670148580 并核验 ZIP，face-follow.blend SHA256 e68567800914028fbfa690cfd59943f4010311572ec8951cef0a199b6220220c；实际查看双角色清理后及眨眼图：额头条纹消失，闭眼睫毛跟随改善；口腔细节不足，皮肤、发型及眼神仍待优化。

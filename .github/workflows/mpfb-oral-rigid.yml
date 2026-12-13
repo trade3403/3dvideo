@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mpfb-oral-rigid.yml'
       - 'scripts/mpfb_oral_rigid.py'
+      - '.github/actions/cached-mpfb/blender-5.0.1-linux-x64.sha256'
   workflow_dispatch:
 permissions:
   contents: read
