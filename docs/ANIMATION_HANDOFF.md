@@ -1,6 +1,15 @@
 # 原创英语3D动画项目 — 接手入口（2026-12-13）
 
-本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开仓库 trade3403/english-video，唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
+本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
+
+## 新仓库接手核验（2026-12-13，优先于旧仓库说明）
+
+- 唯一研发仓库 trade3403/3dvideo，分支 experiment/3d-cpu-render。trade3403/english-video 只读历史记录/CI产物；不再提交。当前连接确认 pull/push 权限，新仓库公开，原创内容保留全部权利，第三方许可证独立保留；不公开上传新增私有剧本、训练数据或凭据。
+- 接手前 HEAD 90de464a15f821f3e58a534da073801d3f375ab4；最新功能 48221012a23215f7606ce50a75482a3af03cdb46。新仓库查询无 CI run；旧 run 49069073667/job 150938161840 全部步骤 success。
+- 实际下载 artifact 16656883776，ZIP SHA256 与下方记录完全一致。解包并打开 1920x1080 official-assets.png：两人上半身可见、无明显大块遮挡，衣服与牛仔裤贴图明显改善；额头发际线有条纹，眉毛很淡，皮肤偏白且平，双眼神态僵硬，手臂姿势不自然，噪声明显。Emma T 恤有图案，正式使用前应核验标记权利。仅静帧，不证明动态穿模、嘴型或真人级效果。
+- official-assets.blend SHA256 569b66a3f2e7c2e5df87f38a3f1fc3aa9ba0532446e9ebfb6c0431fbd751d670；上游包记录 SHA256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107。
+- 本次新增 scripts/mpfb_official_review.py 与 .github/workflows/mpfb-official-review.yml：只读历史 fixture 且锁定 blend 哈希，采样 6 帧、三张基线图、曝光 -0.65EV A/B、15 度手臂压力图，检查蒙皮权重、材质节点贴图打包及几何。位移和权重不等于无穿模。未验证测试实际运行，需查询本 CL 的 push CI。跨仓库 Actions 下载若默认 token 权限不足，可由所有者配置只读 HISTORICAL_ARTIFACT_READ_TOKEN（仅旧仓库 Actions read）；不能复制旧凭据。旧迁移工作流的隐式当前仓库下载依赖尚未统一修复。
+- 下一步分析本次诊断报告和实际图片；优先使用 MPFB 官方眼睛/眉睫和材质，处理发际线和服装动态；再制作 185 帧四分片对话。公开 Runner 限有界研发，不做正式生产。
 
 ## 总目标与需求
 制作可持续生产的原创英语心理故事、生活情景动画，目标每集8–10分钟，固定角色 Alex / Emma，英文自然对白、动作、表情、嘴型、场景、镜头、字幕及音频。海外全英文版本，国内可制作双语教学版本；人工审片后再发布，不保证收益。ChatGPT 编剧及代码研发，Python 自动导演，Blender 真3D模型与骨骼动画，Kokoro CPU TTS，FFmpeg 合成。优先复用成熟开源组件，不重复开发引擎和素材系统。素材、模型、声音分别核实商业许可并保留来源；不使用未经授权影视片段。公共 Actions Runner 仅用于有界研发测试，生产算力另行评估。
@@ -40,7 +49,7 @@
 每次 GitHub 操作确认当前有效授权及目标仓库；授权错误重新获取并重试。先读取实际源码和最新提交、CI、日志；编写真实代码、提交 CL、查询 run ID；失败定位并修复，成功分析产物继续下一任务；不重复运行中任务、不虚报、不跨项目。每阶段更新本文件，保留真实证据和未验证事项。上下文不足先交接；全部任务完成后停止。
 
 ## 可直接复制给新账号的 Prompt
-请读取 https://github.com/trade3403/english-video/blob/experiment/3d-cpu-render/docs/ANIMATION_HANDOFF.md ，以顶部最新交接为准。使用你当前有效且有写权限的 GitHub 账号，仅在 experiment/3d-cpu-render 分支继续原创英语3D动画研发。先检查最新 HEAD 和 CI，下载 run 49069073667 的官方素材产物并实际验收图片，然后按任务顺序编写代码、提交 CL、运行 CI、分析日志和视频、修复问题。优先复用 MPFB2、Kokoro、3d-animator-skill、Blender 和 FFmpeg。当前尚未完成新版7秒视频，不要重复已经通过的素材安装测试或修改其他仓库。每阶段更新交接文档，禁止虚报进度。
+请读取 https://github.com/trade3403/3dvideo/blob/experiment/3d-cpu-render/docs/ANIMATION_HANDOFF.md ，以顶部最新交接为准。使用你当前有效且有写权限的 GitHub 账号，仅在 experiment/3d-cpu-render 分支继续原创英语3D动画研发。先检查最新 HEAD 和 CI，下载 run 49069073667 的官方素材产物并实际验收图片，然后按任务顺序编写代码、提交 CL、运行 CI、分析日志和视频、修复问题。优先复用 MPFB2、Kokoro、3d-animator-skill、Blender 和 FFmpeg。当前尚未完成新版7秒视频，不要重复已经通过的素材安装测试或修改其他仓库。每阶段更新交接文档，禁止虚报进度。
 
 ---
 

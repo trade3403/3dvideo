@@ -1,0 +1,43 @@
+name: MPFB migrated official asset diagnostics
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-official-review.yml'
+      - 'scripts/mpfb_official_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: sudo apt-get update && sudo apt-get install -y blender
+      - name: Fetch read-only historical fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: mpfb-official-assets
+          repository: trade3403/english-video
+          run-id: 49069073667
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - name: Verify fixture integrity
+        run: |
+          echo '569b66a3f2e7c2e5df87f38a3f1fc3aa9ba0532446e9ebfb6c0431fbd751d670  previous/official-assets.blend' | sha256sum --check
+          blender --version
+          python3 -m py_compile scripts/mpfb_official_review.py
+      - name: Evaluate weights, packed textures, frames and exposure A/B
+        run: |
+          mkdir -p output
+          blender -b previous/official-assets.blend --python-exit-code 1 --python scripts/mpfb_official_review.py
+          test -s output/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-official-review
+          path: output/
+          if-no-files-found: warn
