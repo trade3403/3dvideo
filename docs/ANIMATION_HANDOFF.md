@@ -2,10 +2,16 @@
 
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
+## 第五轮：微小驱动值修复与 CI 缓存（2026-12-13）
+- Run 49098158715/job 151029858475 failure，回归诊断精确定位 Alex frame35、Emma frame119 的 !ex-mouthClose：源 .00009999999747、目标0，原始与 evaluated 结果相同；slider [0,1]，无无效驱动，源动画漂移0；睫毛误差0。原阈值1e-5，非滑块越界。失败产物 16669209617 / 8211091 bytes / SHA256 96e8838c9ba69fc1ffe312043b606d4afadbd4450d6adfcf72d2bac76cd1f284，日志已读取，未声称下载或视觉复核。
+- 尝试等比例放大附件形态键驱动（通常8倍），反向缩小形变位移，保证原理论几何效果；验证位移编码误差<1e-6、185帧解码后的驱动误差仍<1e-5（不放宽原阈值）、源动画不变、driver有效性和眨眼位移。Blender 极小值抑制的具体内部机制未确认，修复需实际CI验证。
+- 按用户同意，新增可复用 .github/actions/cached-mpfb/action.yml：Actions Cache 分别保存 Blender 5.0.1 官方 Linux x64 tar.xz 和固定 SHA 的 MPFB 源码/CC0素材包。每次从官方 SHA256 清单验证 Blender 压缩包（清单未固定哈希），解压到临时目录并 smoke test bpy/numpy；MPFB 复核 git commit、fsck、reset、clean，素材锁定 SHA256。仅缓存公开上游输入，不缓存凭据、私人剧本或训练数据。restore/save 分离，素材验证通过即保存，不依赖下游渲染成功。当前仅接入活跃 mpfb-face-follow.yml；其他历史工作流暂不批量修改。首轮冷缓存需要下载，后续命中仍有缓存传输及解压时间；实际节省需后续同配置测量。缓存保留设置无管理员权限，未更改。
+- 修复及缓存 CL 已提交，查询新 push CI 后写入真实 run 状态。成功后检查模型、再推进口腔和新版对话。
+
 ## 第四轮：眉睫驱动失败修复及发际线定位（2026-12-13）
 - Run 49096375380/job 151024215265 failure，安装/下载/校验/上传成功，Blender 脚本最后的眉毛驱动误差断言失败。真实日志 RuntimeError: Alex.eyebrow001 driver mismatch; Emma.eyebrow001 driver mismatch。两个眉毛最大误差 0.00009999999747 > 1e-5；睫毛误差均0，眨眼实际位移 Alex .0155205935 / Emma .0146483507 scene units；中性 refit delta 均0。未生成 face-follow.blend。
 - 失败产物 16668688118 / 8210869 bytes / SHA256 5aff7654ce646698de7f11edd0ec7d0d0e7ff04238765ec880259487f2318efa，已下载校验，11张PNG及report.json。实际查看 hair-before/clean/off 双人对照：隐藏8个旧程序附件后额头条纹消失，确认遗留 HairCap(2)、SweptHair(2)、Brow_eye(4) 仍在渲染；保留官方发型。旧发型清理视觉改善已验证，整个人物及动态穿模未验收。
-- 本轮修复 scripts/mpfb_face_follow.py：数值误差根因仍待确认，假设原始 RNA/依赖图取值差异及微小越界截断；记录185帧中同一依赖图的源/目标求值、原始值、最差帧/键/范围、无效driver，保留严格1e-5阈值；附件滑块范围覆盖实际源动画值，独立检查源动画无漂移，不掩盖失败、不修改源动作。修复 CL 223fd04946af895ae783d4734f1bc901473eba6a 已提交；新 push CI [49098158715](https://github.com/trade3403/3dvideo/actions/runs/49098158715)，job 151029858475，最近查询 in_progress，未确认修复通过，不重复触发。成功才继续口腔及双人视频；失败按最差帧/键、源/目标值、driver有效性继续定位。
+- 本轮修复 scripts/mpfb_face_follow.py：数值误差根因仍待确认，假设原始 RNA/依赖图取值差异及微小越界截断；记录185帧中同一依赖图的源/目标求值、原始值、最差帧/键/范围、无效driver，保留严格1e-5阈值；附件滑块范围覆盖实际源动画值，独立检查源动画无漂移，不掩盖失败、不修改源动作。修复 CL 223fd04946af895ae783d4734f1bc901473eba6a 已提交；新 push CI [49098158715](https://github.com/trade3403/3dvideo/actions/runs/49098158715)，job 151029858475，已完成 failure，进一步定位见第五轮。不重复触发原失败 CL。
 
 ## 第三轮：官方面部验收及眉睫跟随（2026-12-13）
 - Run 49093969179/job 151016587126 全部 success，artifact 16667862087 / 47628606 bytes / SHA256 cc58a17cb57f5c0017af263bfb138a180386663ae9a3ad05c86214d5483e1b9d。已下载核验、实际查看双角色前后及张嘴/眨眼近景，face-lookdev.blend SHA256 75c325d378bc434fa965ecd2323f059f5107ba197aafdf22bcdfc397b7195a2d。

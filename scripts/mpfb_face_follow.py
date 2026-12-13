@@ -175,21 +175,32 @@ for role in roles:
         bpy.data.objects.remove(scratch,do_unlink=True)
         basis=ob.shape_key_add(name="Basis")
         metrics={}
+        gains={}
         for name,(delta,maximum) in deltas.items():
             k=ob.shape_key_add(name=name)
-            # Animated source values can extend marginally outside the UI slider range.
-            # Preserve observed signed values rather than letting a driven key clamp.
+            # Encode the expression at a higher amplitude to avoid small-value
+            # suppression in Blender's driver evaluation. Inverse-scale the
+            # displacement so the physical deformation is unchanged.
             observed=[v[name] for v in samples[role].values()]
             src=source.key_blocks[name]
-            k.slider_min=min(src.slider_min,min(observed),0.0)
-            k.slider_max=max(src.slider_max,max(observed),1.0)
-            assert k.slider_min <= min(observed)+1e-7
-            assert k.slider_max >= max(observed)-1e-7
+            low=min(src.slider_min,min(observed),0.0)
+            high=max(src.slider_max,max(observed),1.0)
+            gain=min(8.0,9.0/max(abs(low),abs(high),1.0))
+            assert gain>=1.0
+            k.slider_min=low*gain
+            k.slider_max=high*gain
+            assert k.slider_min<=min(observed)*gain+1e-6
+            assert k.slider_max>=max(observed)*gain-1e-6
+            encoding_error=0.0
             for i,v in enumerate(delta):
-                k.data[i].co=basis.data[i].co+v
+                k.data[i].co=basis.data[i].co+v/gain
+                encoding_error=max(encoding_error,((k.data[i].co-basis.data[i].co)*gain-v).length)
+            assert encoding_error<1e-6,(ob.name,name,encoding_error)
+            gains[name]=gain
             fc=k.driver_add("value")
             d=fc.driver
-            d.type="AVERAGE"
+            d.type="SCRIPTED"
+            d.expression=f"expression * {gain:.17g}"
             v=d.variables.new()
             v.name="expression"
             v.type="SINGLE_PROP"
@@ -198,7 +209,8 @@ for role in roles:
             v.targets[0].data_path=source.key_blocks[name].path_from_id("value")
             metrics[name]=maximum
         row["accessories"][asset]={"neutral_refit_delta":neutral_error,
-                                  "max_local_delta_by_key":metrics}
+                                  "max_local_delta_by_key":metrics,
+                                  "driver_gain_by_key":gains}
         if asset=="eyelashes01":
             for name in ("!ex-eyeBlinkLeft","!ex-eyeBlinkRight"):
                 if metrics.get(name,0)<=1e-6:
@@ -209,7 +221,8 @@ for role in roles:
         ob=bpy.data.objects[role+"."+asset]
         target=ob.data.shape_keys
         names=[k.name for k in list(target.key_blocks)[1:]]
-        assert names,ob.name
+        gains=row["accessories"][asset]["driver_gain_by_key"]
+        assert names and set(names)==set(gains),ob.name
         worst={"error":0.0}
         drift={"error":0.0}
         raw_worst={"error":0.0}
@@ -221,14 +234,16 @@ for role in roles:
             dst_eval=evaluated_keys(target,depsgraph)
             for name in names:
                 expected=float(src_eval[name].value)
-                actual=float(dst_eval[name].value)
+                gain=gains[name]
+                encoded_target=float(dst_eval[name].value)
+                actual=encoded_target/gain
                 raw_source=float(source.key_blocks[name].value)
-                raw_target=float(target.key_blocks[name].value)
+                raw_target=float(target.key_blocks[name].value)/gain
                 err=abs(actual-expected)
                 assert all(math.isfinite(x) for x in (expected,actual,raw_source,raw_target))
                 details=dict(frame=f,key=name,source=expected,target=actual,
                              source_raw=raw_source,target_raw=raw_target,
-                             baseline=values[name],
+                             baseline=values[name],gain=gain,encoded_target=encoded_target,
                              slider_min=float(target.key_blocks[name].slider_min),
                              slider_max=float(target.key_blocks[name].slider_max))
                 if err>worst["error"]:

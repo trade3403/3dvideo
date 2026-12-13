@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mpfb-face-follow.yml'
       - 'scripts/mpfb_face_follow.py'
+      - '.github/actions/cached-mpfb/action.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,20 +16,16 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: ./.github/actions/cached-mpfb
       - uses: actions/download-artifact@v4
         with:
           name: mpfb-face-lookdev
           run-id: 49093969179
           github-token: ${{ github.token }}
           path: previous
-      - name: Verify fixture and pinned upstream
+      - name: Verify historical fixture and script
         run: |
           echo '75c325d378bc434fa965ecd2323f059f5107ba197aafdf22bcdfc397b7195a2d  previous/face-lookdev.blend' | sha256sum -c
-          git clone https://github.com/makehumancommunity/mpfb2.git mpfb2
-          git -C mpfb2 checkout --detach 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
-          curl --fail --location --retry 2 --max-time 600 https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip -o assets.zip
-          echo 'b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107  assets.zip' | sha256sum -c
           python3 -m py_compile scripts/mpfb_face_follow.py
       - name: Isolate hairline and verify facial accessory drivers
         run: |
