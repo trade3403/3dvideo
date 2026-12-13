@@ -97,64 +97,99 @@ for tick in range(2,371):
     if tick%120==0:print("INTERACTION_BASELINE",tick/2,flush=True)
 def pulse(f,a,b):
     return math.sin(math.pi*(f-a)/(b-a))**2 if a<f<b else 0.
+# Keep the source actions untouched; every trial starts from a fresh copy
+# and the same original per-frame head quaternion, never a previous trial.
+original_actions={}
 for r,rig in rigs.items():
-    update(2)
     assert rig.animation_data and rig.animation_data.action
-    rig.animation_data.action=rig.animation_data.action.copy()
-    prev=None
-    for f in range(1,186):
-        update(f*2)
-        # Stronger orientation during the partner's speaking interval.
-        listening=pulse(f,100,180) if r=="Alex" else pulse(f,7,82)
-        angle=sign[r]*(2+6*listening)
-        world=base[f*2]["anchors"][r]
-        axis=(world.to_quaternion().inverted()@Vector((0,0,1))).normalized()
-        q=base[f*2]["q"][r]@Quaternion(axis,math.radians(angle))
-        if prev is not None and q.dot(prev)<0:q.negate()
-        heads[r].rotation_quaternion=q;prev=q.copy()
-        heads[r].keyframe_insert(data_path="rotation_quaternion",frame=f,group=heads[r].name)
-maxima={"expression_drift":0.,"oral_follow_error":0.,"arm_matrix_drift":0.}
-yaw={r:0. for r in roles}
-before={a+" vs "+b:0 for a,b in pairs};after=before.copy()
-old_oral={r:np.zeros((369,3),dtype=np.int64) for r in roles}
-new_oral={r:np.zeros((369,3),dtype=np.int64) for r in roles}
-for tick in range(2,371):
-    update(tick);gs,cs,og,oc=snapshot();old=base[tick]
-    assert all(gs[n][3]==topology[n] for n in names)
-    for r in roles:
-        values=expr(r);assert values.keys()==old["expr"][r].keys()
-        maxima["expression_drift"]=max(maxima["expression_drift"],*(abs(v-old["expr"][r][k]) for k,v in values.items()))
-        now=anchor(r);prior=old["anchors"][r];delta=now@prior.inverted()
-        yaw[r]=max(yaw[r],math.degrees(now.to_quaternion().rotation_difference(prior.to_quaternion()).angle))
-        matrix=np.array(delta,dtype=np.float64)
-        for g,(p,key) in zip(og[r],old["oral"][r]):
-            assert g[3]==key and g[0].shape==p.shape
-            predicted=p@matrix[:3,:3].T+matrix[:3,3]
-            maxima["oral_follow_error"]=max(maxima["oral_follow_error"],float(np.linalg.norm(g[0]-predicted,axis=1).max()))
-        arms=arm_matrices(r);assert arms.keys()==old["arms"][r].keys()
-        maxima["arm_matrix_drift"]=max(maxima["arm_matrix_drift"],*(abs(m[i][j]-old["arms"][r][k][i][j]) for k,m in arms.items() for i in range(4) for j in range(4)))
-        old_oral[r][tick-2]=old["oral_counts"][r];new_oral[r][tick-2]=oc[r]
-    for k,v in cs.items():
-        before[k]+=old["contacts"][k];after[k]+=v
-    report["samples"].append({"frame":tick/2,"before":old["contacts"],"after":cs,
-                              "oral_before":old["oral_counts"],"oral_after":oc})
-    if tick%60==0:save()
-report["before_totals"]=before;report["after_totals"]=after
-report["maxima"]=maxima;report["max_head_rotation_degrees"]=yaw
-report["oral"]={r:{"before_total":old_oral[r].sum(0).tolist(),
-                   "after_total":new_oral[r].sum(0).tolist(),
-                   "before_peak":old_oral[r].max(0).tolist(),
-                   "after_peak":new_oral[r].max(0).tolist(),
-                   "samples_increased":int(np.any(new_oral[r]>old_oral[r],axis=1).sum())}
-                for r in roles}
+    original_actions[r]=rig.animation_data.action
+def evaluate_trial(scales):
+    report["samples"]=[]
+    report["active_scales"]=scales.copy()
+    for r,rig in rigs.items():
+        update(2)
+        rig.animation_data.action=original_actions[r].copy()
+        prev=None
+        for f in range(1,186):
+            update(f*2)
+            # Stronger orientation during the partner's speaking interval.
+            listening=pulse(f,100,180) if r=="Alex" else pulse(f,7,82)
+            angle=sign[r]*scales[r]*(2+6*listening)
+            world=base[f*2]["anchors"][r]
+            axis=(world.to_quaternion().inverted()@Vector((0,0,1))).normalized()
+            q=base[f*2]["q"][r]@Quaternion(axis,math.radians(angle))
+            if prev is not None and q.dot(prev)<0:q.negate()
+            heads[r].rotation_quaternion=q;prev=q.copy()
+            heads[r].keyframe_insert(data_path="rotation_quaternion",frame=f,group=heads[r].name)
+    maxima={"expression_drift":0.,"oral_follow_error":0.,"arm_matrix_drift":0.}
+    yaw={r:0. for r in roles}
+    before={a+" vs "+b:0 for a,b in pairs};after=before.copy()
+    old_oral={r:np.zeros((369,3),dtype=np.int64) for r in roles}
+    new_oral={r:np.zeros((369,3),dtype=np.int64) for r in roles}
+    for tick in range(2,371):
+        update(tick);gs,cs,og,oc=snapshot();old=base[tick]
+        assert all(gs[n][3]==topology[n] for n in names)
+        for r in roles:
+            values=expr(r);assert values.keys()==old["expr"][r].keys()
+            maxima["expression_drift"]=max(maxima["expression_drift"],*(abs(v-old["expr"][r][k]) for k,v in values.items()))
+            now=anchor(r);prior=old["anchors"][r];delta=now@prior.inverted()
+            yaw[r]=max(yaw[r],math.degrees(now.to_quaternion().rotation_difference(prior.to_quaternion()).angle))
+            matrix=np.array(delta,dtype=np.float64)
+            for g,(p,key) in zip(og[r],old["oral"][r]):
+                assert g[3]==key and g[0].shape==p.shape
+                predicted=p@matrix[:3,:3].T+matrix[:3,3]
+                maxima["oral_follow_error"]=max(maxima["oral_follow_error"],float(np.linalg.norm(g[0]-predicted,axis=1).max()))
+            arms=arm_matrices(r);assert arms.keys()==old["arms"][r].keys()
+            maxima["arm_matrix_drift"]=max(maxima["arm_matrix_drift"],*(abs(m[i][j]-old["arms"][r][k][i][j]) for k,m in arms.items() for i in range(4) for j in range(4)))
+            old_oral[r][tick-2]=old["oral_counts"][r];new_oral[r][tick-2]=oc[r]
+        for k,v in cs.items():
+            before[k]+=old["contacts"][k];after[k]+=v
+        report["samples"].append({"frame":tick/2,"before":old["contacts"],"after":cs,
+                                  "oral_before":old["oral_counts"],"oral_after":oc})
+        if tick%60==0:save()
+    report["before_totals"]=before;report["after_totals"]=after
+    report["maxima"]=maxima;report["max_head_rotation_degrees"]=yaw
+    report["oral"]={r:{"before_total":old_oral[r].sum(0).tolist(),
+                       "after_total":new_oral[r].sum(0).tolist(),
+                       "before_peak":old_oral[r].max(0).tolist(),
+                       "after_peak":new_oral[r].max(0).tolist(),
+                       "samples_increased":int(np.any(new_oral[r]>old_oral[r],axis=1).sum())}
+                    for r in roles}
+    save()
+    print("INTERACTION_RESULT",json.dumps({k:v for k,v in report.items() if k not in ("samples","trials")}),flush=True)
+    assert len(report["samples"])==369
+    checks={
+        "cross_zero":all(after[a+" vs "+b]==0 for a,b in cross),
+        "protected_geometry":max(maxima.values())<1e-5,
+        "head_motion":all(1<v<8.1 for v in yaw.values()),
+        "oral_non_regression":all(bool(np.all(new_oral[r].sum(0)<=old_oral[r].sum(0)) and np.all(new_oral[r].max(0)<=old_oral[r].max(0))) for r in roles)
+    }
+    return checks
+report["trials"]=[]
+selected=None
+# Emma's original 8-degree envelope passed the oral checks. Preserve it
+# while testing smaller Alex envelopes, from highest to lowest.
+for scale in (.875,.75,.625,.5,.375,.25):
+    scales={"Alex":scale,"Emma":1.0}
+    checks=evaluate_trial(scales)
+    summary={"scales":scales,"checks":checks,
+             "maxima":report["maxima"].copy(),
+             "head_rotation":report["max_head_rotation_degrees"].copy(),
+             "oral":report["oral"],"after_totals":report["after_totals"].copy()}
+    report["trials"].append(summary);save()
+    print("INTERACTION_TRIAL",json.dumps(summary),flush=True)
+    if all(checks.values()):
+        selected=scales.copy()
+        break
+    # Remove unused trial actions after restoring originals; keep all
+    # original source actions and the accepted candidate intact.
+    for r,rig in rigs.items():
+        rejected=rig.animation_data.action
+        rig.animation_data.action=original_actions[r]
+        if rejected.users==0:bpy.data.actions.remove(rejected)
+assert selected is not None,"No tested nonzero Alex yaw satisfied all original gates"
+report["selected_scales"]=selected
 save()
-print("INTERACTION_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
-assert len(report["samples"])==369
-assert all(after[a+" vs "+b]==0 for a,b in cross),after
-assert max(maxima.values())<1e-5,maxima
-assert all(1<v<8.1 for v in yaw.values()),yaw
-for r in roles:
-    assert np.all(new_oral[r].sum(0)<=old_oral[r].sum(0)) and np.all(new_oral[r].max(0)<=old_oral[r].max(0)),report["oral"][r]
 s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=24;s.cycles.use_denoising=True
 s.render.resolution_x=1280;s.render.resolution_y=720;s.render.resolution_percentage=100
 s.render.image_settings.file_format="PNG"
@@ -165,5 +200,5 @@ for f in (1,35,65,130,170,185):
     report["renders"].append(f);save()
 update(26);bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"interaction-candidate.blend"))
-report["limitations"]="Camera-relative bounded head yaw, not calibrated mutual gaze, eye tracking or naturalness. 369 sample BVH overlap, not signed penetration/continuous collision. Own hair/clothes counts reported, oral aggregate and peak non-regression required, individual samples may vary. Visual and audio acceptance pending."
+report["limitations"]="Camera-relative bounded head yaw with descending Alex amplitude trials; not calibrated mutual gaze, eye tracking or naturalness. 369 sample BVH overlap, not signed penetration/continuous collision. Own hair/clothes counts reported, oral aggregate and peak non-regression required, individual samples may vary. Visual and audio acceptance pending."
 report["diagnostic_pass"]=True;save()
