@@ -70,13 +70,44 @@ jobs:
               ob.parent=body
               ob.matrix_parent_inverse.identity()
               ob.matrix_basis.identity()
+              # Mirror source morphs on the garment subset before armature evaluation.
+              if body.data.shape_keys:
+                  source=body.data.shape_keys
+                  basis=ob.shape_key_add(name=source.key_blocks[0].name)
+                  mapping={source.key_blocks[0].name:basis}
+                  for sk in list(source.key_blocks)[1:]:
+                      dst=ob.shape_key_add(name=sk.name)
+                      for j,i in enumerate(used):
+                          dst.data[j].co=basis.data[j].co+sk.data[i].co-source.key_blocks[0].data[i].co
+                      dst.slider_min=sk.slider_min
+                      dst.slider_max=sk.slider_max
+                      dst.value=sk.value
+                      dst.mute=sk.mute
+                      mapping[sk.name]=dst
+                  for sk in list(source.key_blocks)[1:]:
+                      dst=mapping[sk.name]
+                      dst.relative_key=mapping[sk.relative_key.name]
+                      if sk.vertex_group:
+                          dst.vertex_group=sk.vertex_group
+                      fc=dst.driver_add("value")
+                      d=fc.driver
+                      d.type="AVERAGE"
+                      v=d.variables.new()
+                      v.name="source_value"
+                      v.type="SINGLE_PROP"
+                      v.targets[0].id_type="KEY"
+                      v.targets[0].id=source
+                      v.targets[0].data_path=sk.path_from_id("value")
               mesh.materials.append(old.data.materials[0])
               for f in mesh.polygons: f.use_smooth=True
-              groups={g.index:ob.vertex_groups.new(name=g.name) for g in body.vertex_groups if g.name in rig.data.bones}
+              groups={g.index:ob.vertex_groups.new(name=g.name) for g in body.vertex_groups }
               weighted=0
               for i in used:
-                  weights=[(groups[g.group],g.weight) for g in body.data.vertices[i].groups if g.group in groups and g.weight>0]
+                  weights=[(groups[g.group],g.weight) for g in body.data.vertices[i].groups if g.group in groups and body.vertex_groups[g.group].name in rig.data.bones and g.weight>0]
                   total=sum(w for _,w in weights)
+                  for g in body.data.vertices[i].groups:
+                      if g.group in groups and body.vertex_groups[g.group].name not in rig.data.bones and g.weight>0:
+                          groups[g.group].add([idx[i]],g.weight,"REPLACE")
                   if total>0:
                       weighted+=1
                       for g,w in weights: g.add([idx[i]],w/total,"REPLACE")
