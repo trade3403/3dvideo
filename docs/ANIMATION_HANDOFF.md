@@ -1,3 +1,51 @@
+# 原创英语3D动画项目 — 接手入口（2026-12-13）
+
+本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开仓库 trade3403/english-video，唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
+
+## 总目标与需求
+制作可持续生产的原创英语心理故事、生活情景动画，目标每集8–10分钟，固定角色 Alex / Emma，英文自然对白、动作、表情、嘴型、场景、镜头、字幕及音频。海外全英文版本，国内可制作双语教学版本；人工审片后再发布，不保证收益。ChatGPT 编剧及代码研发，Python 自动导演，Blender 真3D模型与骨骼动画，Kokoro CPU TTS，FFmpeg 合成。优先复用成熟开源组件，不重复开发引擎和素材系统。素材、模型、声音分别核实商业许可并保留来源；不使用未经授权影视片段。公共 Actions Runner 仅用于有界研发测试，生产算力另行评估。
+
+## 当前可接续基线
+最近已确认的功能提交 48221012a23215f7606ce50a75482a3af03cdb46，工作流 .github/workflows/mpfb-official-assets.yml，run 49069073667，job 150938161840，全部步骤 success。产物 16656883776，41637823 bytes，SHA256 ad9feb25e09ba351f2ff3569a1ac85890622f439ecff14457efc21fa36aa1dca。
+- [CI](https://github.com/trade3403/english-video/actions/runs/49069073667)
+- [产物](https://github.com/trade3403/english-video/actions/runs/49069073667/artifacts/16656883776)
+- 文件 official-assets.blend、official-assets.png、asset-audit.json、inventory.json、asset-sha256.txt、upstream.txt。
+- Blender 5.0.1，1920×1080 单帧预览，日志累计15.437秒保存图片（不是单帧纯渲染基准），打包10个文件。
+- Alex short01 / male_casualsuit01 / young_caucasian_male；Emma long01 / female_casualsuit01 / young_caucasian_female。官方接口导入成功，发型服装 Armature 检查通过，嘴型 shape key 名称保留；尚未验证新服装运动全程、实际视觉或嘴型同步。
+- 官方包 https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip ，官方清单 https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html 。工作流记录下载哈希，尚未锁定预期哈希或逐项审计贴图许可。保留原眼睛和眉毛。
+- 最新图片尚未人工查看，新版视频尚未生成。不能把 CI 成功当作真人级画质验收。
+
+## 历史关键进展（补充下方旧记录）
+| 工作流（.github/workflows/） | 成功 run | 结果与限制 |
+|---|---|---|
+| mpfb-dual-parallel.yml | 49056390603 | 48帧四分片，渲染跨度51.86秒，历史估算加速2.26倍，非同轮串行对照 |
+| mpfb-visual-repair.yml | 49056959110 | 原视频大块灰黑遮挡，重建取景与灯光，几何投影检查 |
+| mpfb-accessory-review.yml | 49057302398 | 12个眼部组件尺寸异常，全部拒绝 |
+| mpfb-eye-repair.yml | 49057498230 | 12个组件修复，眼球直径约22.6–23.8mm，四帧尺寸检查 |
+| mpfb-material-review.yml | 49059044205 | 人物已可见，实际查看上半身图仍有头发不自然、衣缘及手臂问题 |
+| mpfb-pose-review.yml | 49059467941 | 手臂放松，人体包围盒间距6cm，非碰撞验证 |
+| mpfb-garment-rig.yml | 49064852278 | 原型服装权重及形态键驱动同步，Alex 2513/Emma 2690顶点全部有权重，四帧最大偏差3.47/3.31mm，15度手臂压力测试通过 |
+| mpfb-official-assets.yml | 49069073667 | 官方发型、服装、皮肤导入和高清静帧成功；动态和视觉待验收 |
+
+服装原型最终修复 CL 6c9ca4bba9dcb11aef1810980ea87a6801ad5aab，artifact 16655097825。新版官方服装不能直接继承原型服装的测试结论。早期双人音频和时间轴基线 run 49055455321 / artifact 16651672406，185帧、24fps、7.708秒，独立说话者嘴型检查通过；原画面存在严重遮挡，不可作为成片。旧性能数据不能直接用于新版高清场景。
+
+## 接手后任务顺序及验收标准
+1. 获取当前分支 HEAD，检查最新功能提交和真实 CI 状态；文档提交不需要重跑渲染。下载最新官方素材产物，实际打开 PNG，检查双人完整可见、头发/皮肤/衣服、眼睛、手臂、取景、噪声、遮挡；记录实际观察，必要时修复并重新渲染。不要仅凭日志宣布画质成功。
+2. 读取 mpfb-official-assets.yml、mpfb-garment-rig.yml、mpfb-dual.yml、mpfb-dual-parallel.yml 及上游 HumanService/AssetService。检查旧程序化附件是否全部隐藏、官方素材贴图是否齐全，验证新衣服骨骼和动态穿模；补充关键帧及压力测试。优先官方眼睛、眉毛、睫毛，按视觉问题决定，不重复造轮子。
+3. 基于 official-assets.blend 及原双人音频/时间轴，制作新版7.708秒对话。四个 Runner 分片渲染185帧（1–47、48–93、94–139、140–185，或等价无重叠分片）；先用低分辨率验证，再提高画质。合并时检查无缺帧、重复编号、解码错误，ffprobe 核验24fps、185帧、音视频时长差<0.15秒；分别检查说话者/非说话者嘴型及动态服装。实际播放视频，人工确认人物可见、自然、无明显穿模和同步错误。报告各分片耗时、总耗时、排队/传输开销，只有同场景同配置串行对照才可报告实测加速比。
+4. 7秒验收后制作30秒原创剧情，再扩展1分钟，最终8–10分钟。开发分镜/镜头切换、自然动作、表情、字幕、环境音、任务调度、缓存与断点续跑。正式生产算力根据实测选择；不承诺16 Runner一小时完成。
+5. 完整成片经过自动QA和人工审核，保留授权及发布记录；未获明确授权不自动公开发布。
+
+## 研发执行纪律
+每次 GitHub 操作确认当前有效授权及目标仓库；授权错误重新获取并重试。先读取实际源码和最新提交、CI、日志；编写真实代码、提交 CL、查询 run ID；失败定位并修复，成功分析产物继续下一任务；不重复运行中任务、不虚报、不跨项目。每阶段更新本文件，保留真实证据和未验证事项。上下文不足先交接；全部任务完成后停止。
+
+## 可直接复制给新账号的 Prompt
+请读取 https://github.com/trade3403/english-video/blob/experiment/3d-cpu-render/docs/ANIMATION_HANDOFF.md ，以顶部最新交接为准。使用你当前有效且有写权限的 GitHub 账号，仅在 experiment/3d-cpu-render 分支继续原创英语3D动画研发。先检查最新 HEAD 和 CI，下载 run 49069073667 的官方素材产物并实际验收图片，然后按任务顺序编写代码、提交 CL、运行 CI、分析日志和视频、修复问题。优先复用 MPFB2、Kokoro、3d-animator-skill、Blender 和 FFmpeg。当前尚未完成新版7秒视频，不要重复已经通过的素材安装测试或修改其他仓库。每阶段更新交接文档，禁止虚报进度。
+
+---
+
+## 历史记录（以下旧计划和状态仅供追溯，以顶部为准）
+
 # 原创英语动画研发计划与交接
 
 ## 目标与边界
