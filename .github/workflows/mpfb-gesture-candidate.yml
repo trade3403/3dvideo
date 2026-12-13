@@ -1,0 +1,37 @@
+name: MPFB dialogue arm gesture candidate
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-gesture-candidate.yml'
+      - 'scripts/mpfb_gesture_candidate.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_gesture_candidate.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify and extract integrated oral candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16677174503/zip -o candidate.zip
+          echo '9df3e1ce035293f17f68f164bfe74c632aab9ccfc487eeba812f909fb95aa0f2  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/oral-integrated.blend
+      - run: |
+          blender -b previous/oral-integrated.blend --python-exit-code 1 --python scripts/mpfb_gesture_candidate.py
+          test -s output/report.json
+          test -s output/gesture-candidate.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-gesture-candidate
+          path: output/
+          if-no-files-found: warn
