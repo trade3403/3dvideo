@@ -45,6 +45,43 @@ for role,(body,rig,bone) in items.items():
         env=(pulse(f,7,43)+.65*pulse(f,48,82)) if role=="Alex" else (pulse(f,100,146)+.6*pulse(f,149,180))
         bone.rotation_quaternion=bone.rotation_quaternion@Quaternion((0,0,1),math.radians(9)*env)
         bone.keyframe_insert(data_path="rotation_quaternion",frame=f,group=bone.name)
+# Identify leakage on the original source mesh using the armature's actual
+# deform weights. Remove only the animated arm subtree weights above a
+# conservative head boundary; transfer removed weights to the existing
+# strongest non-arm deform group so total weight is preserved.
+weight_report={}
+for role,(body,rig,bone) in items.items():
+    update(1)
+    assert body.data.users==1
+    arm_names={bone.name}|{b.name for b in bone.children_recursive}
+    arm_names={n for n in arm_names if rig.data.bones[n].use_deform}
+    deform_names={b.name for b in rig.data.bones if b.use_deform}
+    vg={g.index:g for g in body.vertex_groups}
+    # Use source rest coordinates, not evaluated vertex indices: topology
+    # may differ after the mask/subdivision modifiers.
+    coords=np.array([tuple(body.matrix_world@v.co) for v in body.data.vertices])
+    top=coords[:,2].max();height=top-coords[:,2].min()
+    boundary=top-.17*height
+    changed=[]
+    for v in body.data.vertices:
+        if coords[v.index,2]<=boundary:continue
+        weights=[(vg[g.group],float(g.weight)) for g in v.groups if g.group in vg]
+        removed=[(g,w) for g,w in weights if g.name in arm_names and w>0]
+        if not removed:continue
+        remaining=[(g,w) for g,w in weights if g.name in deform_names and g.name not in arm_names and w>0]
+        assert remaining,(role,v.index)
+        # Preserve the baseline blend rather than arbitrarily choosing a head bone.
+        total=sum(w for g,w in remaining);lost=sum(w for g,w in removed)
+        for g,w in remaining:g.add([v.index],w*(1+lost/total),"REPLACE")
+        for g,w in removed:g.remove([v.index])
+        changed.append({"vertex":v.index,"removed_weight":lost})
+    weight_report[role]={"head_boundary_world_z":float(boundary),"changed_vertices":len(changed),"max_removed_weight":max((x["removed_weight"] for x in changed),default=0.),"vertices":changed}
+    bpy.context.view_layer.update()
+# Baseline was recorded before weight edits. Strict original head drift
+# remains the acceptance criterion; if redistribution changes the neutral
+# geometry or a different leakage mechanism exists, fail with diagnostics.
+(out/"weight-diagnostic.json").write_text(json.dumps(weight_report,indent=2))
+print("GESTURE_WEIGHT_DIAGNOSTIC",json.dumps({r:{k:v for k,v in x.items() if k!="vertices"} for r,x in weight_report.items()}))
 report={"diagnostic_pass":False,"visual_acceptance":False,"collision_acceptance":False,"production_rig":False,"characters":{}}
 for role,(body,rig,bone) in items.items():
     max_head=drift=motion=0.;samples=[]
@@ -56,6 +93,7 @@ for role,(body,rig,bone) in items.items():
         motion=max(motion,float(delta.max()))
         now=expressions(body);drift=max(drift,max(abs(now[k]-v) for k,v in expr.items()))
         samples.append({"frame":f,"max_body_delta":float(delta.max()),"head_delta":float(delta[head].max()),"arm_tail_delta":float(np.linalg.norm(np.array(bone.tail)-np.array(tail)))})
+    (out/f"gesture-{role}-metrics.json").write_text(json.dumps({"head_geometry_drift":max_head,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples},indent=2))
     assert max_head<1e-5 and drift<1e-5 and motion>.001,(role,max_head,drift,motion)
     report["characters"][role]={"head_geometry_drift":max_head,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples}
 s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=16;s.cycles.use_denoising=True
