@@ -1,0 +1,37 @@
+name: MPFB head-local oral attachment migration
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-head-local.yml'
+      - 'scripts/mpfb_head_local.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_head_local.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify and extract gesture candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16678992758/zip -o candidate.zip
+          echo '228b5775af6a73c6977ed2850cf9dbb12281d16f2d1c21efc05a57273585f107  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/gesture-candidate.blend
+      - run: |
+          blender -b previous/gesture-candidate.blend --python-exit-code 1 --python scripts/mpfb_head_local.py
+          test -s output/report.json
+          test -s output/head-local.blend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-head-local
+          path: output/
+          if-no-files-found: warn
