@@ -6,7 +6,7 @@
 - Run 49093647642/job 151015571509 全步骤 success；artifact 16668010450，3322868 bytes，SHA256 32e3c7eb69a3ed5f60f52f84cc8802de97eedc443201506983f4bb3742a60949，已下载核验并打开全部五张 960x540 图及 JSON。跨仓库读取历史产物成功。
 - 4 个官方发型/服装共 16846 顶点，无无权重顶点；最大变形骨骼权重和偏差 Alex hair .0019204 / clothes .0169809、Emma hair .6313599 / clothes .00231255。Emma 长发须区分非变形骨骼、权重归一和实际变形，不直接改权重。受检贴图均打包。15 度压力最大衣物位移 Alex .1208787 / Emma .0346086 scene units；手部接近，未验证穿模。
 - 五张静帧平均 3.4951s，960x540、16 samples、CPU、Blender 5.0.1；非长片性能。实际视觉：-0.65EV 相较原曝光降低过白、增加衣物层次；面部僵硬、眉眼和发际线仍需优化。三个任意基线帧接近静态，不是讲话峰值验证。
-- 本轮新增 scripts/mpfb_face_lookdev.py 和 .github/workflows/mpfb-face-lookdev.yml。复用固定 MPFB2 HumanService 和 CC0 系统素材，锁定历史 blend 与素材包 SHA256；官方 high-poly 眼球（上游 procedural eyes 材质）、eyebrow001、eyelashes01，替换旧眼球，保留发型服装皮肤，-0.65 EV，双人及近景 A/B，185 帧取样找 jaw/blink 峰值并渲染，记录 Emma 长发权重分布。未验证眉睫 morph 同步或动态穿模。所有渲染为有界研发候选，非正式资产验收。下一步查询本次功能 CL 的 push run，分析图及报告，成功后进一步处理眉睫形态键与新版对话。
+- 本轮新增 scripts/mpfb_face_lookdev.py 和 .github/workflows/mpfb-face-lookdev.yml。复用固定 MPFB2 HumanService 和 CC0 系统素材，锁定历史 blend 与素材包 SHA256；官方 high-poly 眼球（上游 procedural eyes 材质）、eyebrow001、eyelashes01，替换旧眼球，保留发型服装皮肤，-0.65 EV，双人及近景 A/B，185 帧取样找 jaw/blink 峰值并渲染，记录 Emma 长发权重分布。未验证眉睫 morph 同步或动态穿模。所有渲染为有界研发候选，非正式资产验收。功能 CL 8c126321864c29f20d379a948a8ded26f55dcc67 已提交，push CI [49093969179](https://github.com/trade3403/3dvideo/actions/runs/49093969179)，已实际触发，尚无完成结果。下一步查询该 run 并分析图及报告，成功后进一步处理眉睫形态键与新版对话，不重复触发。
 
 ## 新仓库接手核验（2026-12-13，优先于旧仓库说明）
 
