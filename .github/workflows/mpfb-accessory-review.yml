@@ -1,0 +1,79 @@
+name: MPFB staged accessory visual review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-accessory-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-visual-review
+          run-id: 49056959110
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Audit accessories and render isolated stages
+        run: |
+          mkdir -p output
+          cat > review.py <<'PY'
+          import bpy, json, os
+          from mathutils import Vector
+          s=bpy.context.scene
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          bodies=[bpy.data.objects[n] for n in ("Alex","Emma")]
+          def root(o):
+              while o.parent: o=o.parent
+              return o
+          def bounds(o):
+              e=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              p=[e.matrix_world @ Vector(v) for v in e.bound_box]
+              return [Vector(tuple(min(v[i] for v in p) for i in range(3))),Vector(tuple(max(v[i] for v in p) for i in range(3)))]
+          report=[]
+          groups={"eyes":[],"hair":[]}
+          for o in s.objects:
+              if o in bodies or o.type not in {"MESH","CURVE"}: continue
+              o.hide_render=True
+              name=o.name.lower()
+              kind="eyes" if name.startswith(("sclera","iris","pupil")) else "hair" if name.startswith(("haircap","swepthair","brow")) else None
+              owner=next((b for b in bodies if root(b)==root(o)),None)
+              lo,hi=bounds(o)
+              entry=dict(name=o.name,kind=kind,owner=owner.name if owner else None,bounds=[list(lo),list(hi)],accepted=False)
+              if kind and owner:
+                  blo,bhi=bounds(owner)
+                  h=bhi.z-blo.z
+                  center=(lo+hi)/2
+                  size=hi-lo
+                  valid=h>0 and max(size)<h*(.065 if kind=="eyes" else .25) and blo.x-.03*h<center.x<bhi.x+.03*h and blo.y-.05*h<center.y<bhi.y+.05*h and bhi.z-.19*h<center.z<bhi.z+.04*h
+                  entry["accepted"]=bool(valid)
+                  if valid: groups[kind].append(o)
+              report.append(entry)
+          def render(name):
+              s.render.filepath=os.path.abspath("output/"+name+".png")
+              bpy.ops.render.render(write_still=True)
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          render("01-baseline")
+          for o in groups["eyes"]: o.hide_render=False
+          render("02-eyes")
+          for o in groups["hair"]: o.hide_render=False
+          render("03-eyes-hair")
+          json.dump(dict(objects=report,accepted={k:[o.name for o in v] for k,v in groups.items()},review_only=True),open("output/accessory-audit.json","w"),indent=2)
+          print("ACCESSORY_AUDIT",json.dumps(report))
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/accessories-review.blend"))
+          PY
+          blender -b previous/repaired.blend --python-exit-code 1 --python review.py
+          test -s output/03-eyes-hair.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-accessory-review
+          path: output/
+          if-no-files-found: error
