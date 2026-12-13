@@ -29,59 +29,7 @@ runs:
         )
         valid_checksum() {
           test "$(wc -l < "$1")" = 1 &&
-            grep -Eq '^[a-fA-F0-9]{64}  blender-5[.]0[.]1-linux-x64[.]tar[.]xz
-        tar -xJf "$root/$archive" -C "$RUNNER_TEMP"
-        bin="$RUNNER_TEMP/blender-5.0.1-linux-x64"
-        "$bin/blender" --version
-        "$bin/blender" -b --factory-startup --python-exit-code 1 --python-expr 'import bpy,numpy; assert bpy.app.version[:3] == (5,0,1); print("BLENDER_CACHE_SMOKE_OK")'
-        echo "$bin" >> "$GITHUB_PATH"
-        echo "Blender archive cache hit: ${{ steps.blender_cache.outputs.cache-hit }}"
-    - name: Save verified Blender archive
-      if: steps.blender_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: .ci-cache/blender
-        key: blender-portable-v1-${{ runner.os }}-${{ runner.arch }}-5.0.1
-    - name: Restore pinned MPFB source and CC0 pack
-      id: assets_cache
-      uses: actions/cache/restore@v4
-      with:
-        path: .ci-cache/mpfb
-        key: mpfb-inputs-v1-0bf1118c5918b60c6f86c7ad7f05fa3cf1012613-b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
-    - name: Verify MPFB source and asset pack
-      shell: bash
-      run: |
-        set -euo pipefail
-        root="$PWD/.ci-cache/mpfb"
-        mkdir -p "$root"
-        sha=0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
-        if [ ! -d "$root/mpfb2/.git" ]; then
-          git init "$root/mpfb2"
-          git -C "$root/mpfb2" remote add origin https://github.com/makehumancommunity/mpfb2.git
-          git -C "$root/mpfb2" fetch --depth=1 origin "$sha"
-        fi
-        git -C "$root/mpfb2" checkout --detach "$sha"
-        git -C "$root/mpfb2" reset --hard "$sha"
-        git -C "$root/mpfb2" clean -ffdx
-        test "$(git -C "$root/mpfb2" rev-parse HEAD)" = "$sha"
-        git -C "$root/mpfb2" fsck --full --no-dangling
-        pack=b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
-        if ! (cd "$root" && echo "$pack  assets.zip" | sha256sum -c); then
-          rm -f "$root/assets.zip"
-          curl --fail --location --retry 2 --max-time 600 https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip -o "$root/assets.zip.part"
-          mv "$root/assets.zip.part" "$root/assets.zip"
-        fi
-        (cd "$root" && echo "$pack  assets.zip" | sha256sum -c)
-        ln -s "$root/mpfb2" "$PWD/mpfb2"
-        ln -s "$root/assets.zip" "$PWD/assets.zip"
-        echo "MPFB source and asset cache hit: ${{ steps.assets_cache.outputs.cache-hit }}"
-    - name: Save verified public MPFB inputs
-      if: steps.assets_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: .ci-cache/mpfb
-        key: mpfb-inputs-v1-0bf1118c5918b60c6f86c7ad7f05fa3cf1012613-b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
- "$1"
+            grep -Eq '^[a-fA-F0-9]{64}  blender-5[.]0[.]1-linux-x64[.]tar[.]xz$' "$1"
         }
         if [ -f "$lock" ]; then
           cp "$lock" "$checksum"
