@@ -1,0 +1,66 @@
+name: English speech and facial curves
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/upstream-speech.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg libsndfile1
+      - name: Install CPU speech dependencies
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install kokoro==0.9.4 soundfile numpy scipy matplotlib
+      - name: Fetch pinned facial animation tools
+        run: |
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          mkdir -p output
+          cp animator/LICENSE output/animator-LICENSE.txt
+          python -m pip freeze > output/dependencies.txt
+      - name: Synthesize original English dialogue
+        run: |
+          python - <<'PY'
+          from kokoro import KPipeline
+          import numpy as np
+          import soundfile as sf
+          import json, time
+          text="Maybe we can begin again."
+          t=time.monotonic()
+          pipeline=KPipeline(lang_code="a",device="cpu")
+          audio=np.concatenate([np.asarray(a) for _,_,a in pipeline(text,voice="af_heart",speed=1)])
+          assert audio.size>24000 and np.isfinite(audio).all() and np.max(np.abs(audio))>0.01
+          sf.write("output/voice.wav",audio,24000)
+          with open("output/speech.json","w") as f:
+              json.dump(dict(text=text,voice="af_heart",duration=len(audio)/24000,seconds=time.monotonic()-t),f,indent=2)
+          PY
+      - name: Generate upstream facial curves
+        run: |
+          script=$(find animator -name lipsync.py -type f -print -quit)
+          test -n "$script"
+          python "$script" --audio output/voice.wav --text "Maybe we can begin again." --lang en --g2p espeak --whisper none --out output/face.json --csv --plots
+      - name: Validate curve structure and timing
+        run: |
+          python - <<'PY'
+          import json, math
+          s=json.load(open("output/speech.json"))
+          r=json.load(open("output/face.json"))
+          assert r["fps"]==60
+          assert abs(r["duration"]-s["duration"])<0.05
+          assert all(len(v)==r["frames"] and all(math.isfinite(x) for x in v) for v in r["curves"].values())
+          for k in ["jawOpen","mouthClose","eyeBlinkLeft"]:
+              v=r["curves"][k]
+              assert min(v)>=0 and max(v)<=1
+          assert max(r["curves"]["jawOpen"])-min(r["curves"]["jawOpen"])>0.05
+          print(json.dumps(dict(duration=r["duration"],frames=r["frames"],curves=len(r["curves"]),qa=r["qa"]),indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: english-speech-face
+          path: output/
