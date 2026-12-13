@@ -1,0 +1,81 @@
+name: MPFB corrected dual 185-frame preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-dual-preview.yml'
+      - 'scripts/mpfb_preview_shard.py'
+      - 'scripts/mpfb_preview_assemble.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mpfb-dual-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 47}
+          - {id: shard1, start: 48, end: 93}
+          - {id: shard2, start: 94, end: 139}
+          - {id: shard3, start: 140, end: 185}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_preview_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-lip-corrective
+          run-id: 49103403175
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Verify scene and render exact shard
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: |
+          echo 'a547bcd831595a5bf0bf6cc320e3961ddc7d4aa7217a4fdaab41593c4abce261  previous/lip-corrective.blend' | sha256sum -c
+          blender -b previous/lip-corrective.blend --python-exit-code 1 --python scripts/mpfb_preview_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          repository: trade3403/english-video
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - run: python3 scripts/mpfb_preview_assemble.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpfb-dual-preview
+          path: |
+            output/dialogue.mp4
+            output/dialogue.srt
+            output/report.json
+            output/frame-expressions.json
+          if-no-files-found: error
