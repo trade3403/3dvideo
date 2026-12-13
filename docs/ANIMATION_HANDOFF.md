@@ -40,3 +40,10 @@ P1使用程序生成的刚性分段人物，不代表真实人物蒙皮或自然
 
 ## 交接提示词
 请读取 trade3403/english-video 的 experiment/3d-cpu-render 分支下 docs/ANIMATION_HANDOFF.md，检查最新分支提交和对应CI，按当前未完成阶段继续研发。使用 trade3403 授权账户，优先复用成熟组件，按代码提交→CI→报告分析→修复/验收推进。仅修改原创动画研发线路，不重复运行正在执行的任务。每阶段更新交接文档。
+
+## 路线调整：开源优先（2026-12-13）
+用户确认优先直接复用完整开源系统，缺失功能才二开。此节优先于旧的阶段顺序。
+- anim-studio 固定 58c258f674788360ed855eceb0cfdbedfff7a65b；3d-animator-skill 固定 16919e10713107df981f8a45c5ac850de41ebab4。已读取README和MIT LICENSE；第三方资产许可独立核验。
+- anim-studio 默认GPU/Windows，正式骨骼人物嘴型未完成，资产未随仓库提供；renderer的Cycles路径强制GPU，需后续CPU适配。
+- 新增 .github/workflows/upstream-smoke.yml，提交 0a106cb72a7709258bbe62debdadec21a54777bb；第一轮仅验证固定版本下载、Python编译、Blender renderer和lipsync CLI入口，不代表完整视频跑通。
+- 下一步查询该提交CI和P2原始CI，分析日志；入口通过后使用授权示例资产进行短片实测，再决定底座和适配。不得直接把上游说明当作测试结果。
