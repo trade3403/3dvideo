@@ -1,0 +1,42 @@
+name: MPFB bounded interpersonal arm clearance
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-arm-clearance.yml'
+      - 'scripts/mpfb_arm_clearance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_arm_clearance.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify gesture candidate and matched diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16682500232 e23beb6350b715df3f6c458a7d4235cbef0351cc984d30c8b2f932de041940dd candidate
+          fetch 16685422071 53e17fd9e1f7b0cae0d2128bffdb686705024473458b03d185a6f012eab549b0 matched
+          echo '2794e1f4c707e93bea8e4e5d1d8982397ef0e0db3b986bd582f34b490f36fa39  candidate/head-gesture.blend' | sha256sum -c
+      - run: |
+          blender -b candidate/head-gesture.blend --python-exit-code 1 --python scripts/mpfb_arm_clearance.py
+          test -s output/arm-clearance.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==185'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-arm-clearance
+          path: output/
+          if-no-files-found: warn
