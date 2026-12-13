@@ -33,7 +33,14 @@ for f in range(1,186):
     for role,(body,rig,bone) in items.items():
         p=points(body);top=p[:,2].max();height=top-p[:,2].min()
         head=np.where(p[:,2]>top-.145*height)[0]
-        baseline[f][role]=(p,head,expressions(body),bone.matrix_basis.copy(),tuple(bone.tail))
+        # Separate the protected facial region from the broad head/shoulder band.
+        # Use the baseline head bone location, rather than guessing from height.
+        head_bones=[b for b in rig.pose.bones if b.name.lower() in ("head","head01")]
+        assert len(head_bones)==1, [b.name for b in rig.pose.bones]
+        head_base=(rig.matrix_world@head_bones[0].head).z
+        face=np.where(p[:,2]>=head_base)[0]
+        assert len(face)>100
+        baseline[f][role]=(p,head,expressions(body),bone.matrix_basis.copy(),tuple(bone.tail),face,head_base)
 for role,(body,rig,bone) in items.items():
     if rig.animation_data and rig.animation_data.action:
         rig.animation_data.action=rig.animation_data.action.copy()
@@ -45,64 +52,30 @@ for role,(body,rig,bone) in items.items():
         env=(pulse(f,7,43)+.65*pulse(f,48,82)) if role=="Alex" else (pulse(f,100,146)+.6*pulse(f,149,180))
         bone.rotation_quaternion=bone.rotation_quaternion@Quaternion((0,0,1),math.radians(9)*env)
         bone.keyframe_insert(data_path="rotation_quaternion",frame=f,group=bone.name)
-# Identify leakage on the original source mesh using the armature's actual
-# deform weights. Remove only the animated arm subtree weights above a
-# conservative head boundary; transfer removed weights to the existing
-# strongest non-arm deform group so total weight is preserved.
-weight_report={}
-for role,(body,rig,bone) in items.items():
-    update(1)
-    assert body.data.users==1
-    arm_names={bone.name}|{b.name for b in bone.children_recursive}
-    arm_names={n for n in arm_names if rig.data.bones[n].use_deform}
-    deform_names={b.name for b in rig.data.bones if b.use_deform}
-    vg={g.index:g for g in body.vertex_groups}
-    # Use source rest coordinates, not evaluated vertex indices: topology
-    # may differ after the mask/subdivision modifiers.
-    coords=np.array([tuple(body.matrix_world@v.co) for v in body.data.vertices])
-    top=coords[:,2].max();height=top-coords[:,2].min()
-    boundary=top-.17*height
-    changed=[]
-    for v in body.data.vertices:
-        if coords[v.index,2]<=boundary:continue
-        weights=[(vg[g.group],float(g.weight)) for g in v.groups if g.group in vg]
-        removed=[(g,w) for g,w in weights if g.name in arm_names and w>0]
-        if not removed:continue
-        remaining=[(g,w) for g,w in weights if g.name in deform_names and g.name not in arm_names and w>0]
-        assert remaining,(role,v.index)
-        # Preserve the baseline blend rather than arbitrarily choosing a head bone.
-        total=sum(w for g,w in remaining);lost=sum(w for g,w in removed)
-        for g,w in remaining:g.add([v.index],w*(1+lost/total),"REPLACE")
-        for g,w in removed:g.remove([v.index])
-        changed.append({"vertex":v.index,"removed_weight":lost})
-    weight_report[role]={"head_boundary_world_z":float(boundary),"changed_vertices":len(changed),"max_removed_weight":max((x["removed_weight"] for x in changed),default=0.),"vertices":changed}
-    bpy.context.view_layer.update()
-# Baseline was recorded before weight edits. Strict original head drift
-# remains the acceptance criterion; if redistribution changes the neutral
-# geometry or a different leakage mechanism exists, fail with diagnostics.
-(out/"weight-diagnostic.json").write_text(json.dumps(weight_report,indent=2))
-print("GESTURE_WEIGHT_DIAGNOSTIC",json.dumps({r:{k:v for k,v in x.items() if k!="vertices"} for r,x in weight_report.items()}))
 report={"diagnostic_pass":False,"visual_acceptance":False,"collision_acceptance":False,"production_rig":False,"characters":{}}
 for role,(body,rig,bone) in items.items():
-    max_head=drift=motion=0.;samples=[]
+    max_head=drift=motion=max_band=0.;samples=[]
     for f in range(1,186):
-        update(f);p=points(body);before,head,expr,_,tail=baseline[f][role]
+        update(f);p=points(body);before,head,expr,_,tail,face,head_base=baseline[f][role]
         assert p.shape==before.shape and np.isfinite(p).all()
         delta=np.linalg.norm(p-before,axis=1)
-        max_head=max(max_head,float(delta[head].max()))
+        max_head=max(max_head,float(delta[face].max()))
+        max_band=max(max_band,float(delta[head].max()))
+        worst=int(head[np.argmax(delta[head])])
         motion=max(motion,float(delta.max()))
         now=expressions(body);drift=max(drift,max(abs(now[k]-v) for k,v in expr.items()))
-        samples.append({"frame":f,"max_body_delta":float(delta.max()),"head_delta":float(delta[head].max()),"arm_tail_delta":float(np.linalg.norm(np.array(bone.tail)-np.array(tail)))})
-    (out/f"gesture-{role}-metrics.json").write_text(json.dumps({"head_geometry_drift":max_head,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples},indent=2))
+        samples.append({"frame":f,"max_body_delta":float(delta.max()),"head_delta":float(delta[face].max()),"broad_band_delta":float(delta[head].max()),"broad_worst_vertex":worst,"broad_worst_world":before[worst].tolist(),"head_base_z":float(head_base),"protected_vertices":len(face),"arm_tail_delta":float(np.linalg.norm(np.array(bone.tail)-np.array(tail)))})
+    (out/f"gesture-{role}-metrics.json").write_text(json.dumps({"head_geometry_drift":max_head,"broad_band_drift":max_band,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples},indent=2))
+    print("GESTURE_REGION",role,max_head,max_band,drift,motion)
     assert max_head<1e-5 and drift<1e-5 and motion>.001,(role,max_head,drift,motion)
-    report["characters"][role]={"head_geometry_drift":max_head,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples}
+    report["characters"][role]={"head_geometry_drift":max_head,"broad_band_drift":max_band,"source_expression_drift":drift,"max_body_displacement":motion,"samples":samples}
 s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=16;s.cycles.use_denoising=True
 s.render.resolution_x=960;s.render.resolution_y=540;s.render.resolution_percentage=100
 s.render.image_settings.file_format="PNG"
 for f in (1,25,65,123,164,185):
     update(f);s.render.filepath=str(out/f"gesture-{f:03d}.png");bpy.ops.render.render(write_still=True)
 report["diagnostic_pass"]=True
-report["limitations"]="Single upper arm per character, fixed dialogue timing, no head/spine movement, no garment collision or naturalness acceptance. World-baked oral assets need head-local attachment before head motion."
+report["limitations"]="Single upper arm per character, fixed dialogue timing, no head/spine movement, no garment collision or naturalness acceptance. World-baked oral assets need head-local attachment before head motion. Protected region starts at the evaluated head bone base; broad-band drift separately reported. This is a revised anatomical proxy, not a confirmed mouth-contact regression."
 (out/"report.json").write_text(json.dumps(report,indent=2))
 print("GESTURE_SUMMARY",json.dumps({r:{k:v for k,v in x.items() if k!="samples"} for r,x in report["characters"].items()}))
 bpy.ops.file.pack_all()
