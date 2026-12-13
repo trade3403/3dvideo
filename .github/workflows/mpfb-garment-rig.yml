@@ -1,0 +1,133 @@
+name: MPFB garment deformation review
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-garment-rig.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpfb-pose-review
+          run-id: 49059467941
+          github-token: ${{ github.token }}
+          path: previous
+      - run: |
+          mkdir -p output
+          cat > garment.py <<'PY'
+          import bpy, json, os, math
+          from mathutils import Vector
+          from mathutils.kdtree import KDTree
+          s=bpy.context.scene
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          pairs=[]
+          report=[]
+          def evaluated(o):
+              return o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+          def points(o):
+              e=evaluated(o)
+              return [e.matrix_world @ v.co for v in e.data.vertices]
+          for role in ("Alex","Emma"):
+              body=bpy.data.objects[role]
+              old=bpy.data.objects[role+"PosedGarment"]
+              rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
+              e=evaluated(body)
+              assert len(e.data.vertices)==len(body.data.vertices),"Topology changed; cannot transfer indexed weights"
+              p=points(body)
+              h=max(v.z for v in p)-min(v.z for v in p)
+              top=max(v.z for v in p)
+              cx=(max(v.x for v in p)+min(v.x for v in p))/2
+              faces=[f for f in e.data.polygons if all(top-.36*h<p[i].z<top-.15*h and abs(p[i].x-cx)<.13*h for i in f.vertices)]
+              assert len(faces)>20
+              used=sorted({i for f in faces for i in f.vertices})
+              idx={i:j for j,i in enumerate(used)}
+              # Use undeformed body coordinates and copy the armature weights.
+              verts=[body.data.vertices[i].co+body.data.vertices[i].normal*.002*h/max(body.matrix_world.to_scale()) for i in used]
+              mesh=bpy.data.meshes.new(role+"RiggedGarment")
+              mesh.from_pydata(verts,[],[[idx[i] for i in f.vertices] for f in faces])
+              mesh.update()
+              ob=bpy.data.objects.new(role+"RiggedGarment",mesh)
+              s.collection.objects.link(ob)
+              ob.parent=body
+              ob.matrix_parent_inverse.identity()
+              ob.matrix_basis.identity()
+              mesh.materials.append(old.data.materials[0])
+              for f in mesh.polygons: f.use_smooth=True
+              groups={g.index:ob.vertex_groups.new(name=g.name) for g in body.vertex_groups if g.name in rig.data.bones}
+              weighted=0
+              for i in used:
+                  weights=[(groups[g.group],g.weight) for g in body.data.vertices[i].groups if g.group in groups and g.weight>0]
+                  total=sum(w for _,w in weights)
+                  if total>0:
+                      weighted+=1
+                      for g,w in weights: g.add([idx[i]],w/total,"REPLACE")
+              assert weighted==len(used),(role,weighted,len(used))
+              mod=ob.modifiers.new("Body armature","ARMATURE")
+              mod.object=rig
+              mod.use_deform_preserve_volume=next(m.use_deform_preserve_volume for m in body.modifiers if m.type=="ARMATURE")
+              old.hide_render=True
+              old.hide_viewport=True
+              bpy.context.view_layer.update()
+              pairs.append((body,ob,used,rig))
+              report.append(dict(role=role,vertices=len(used),faces=len(faces),weighted=weighted))
+          def check():
+              out=[]
+              for body,ob,used,rig in pairs:
+                  p=points(body)
+                  q=points(ob)
+                  h=max(v.z for v in p)-min(v.z for v in p)
+                  errors=[(a-p[i]).length for a,i in zip(q,used)]
+                  assert len(q)==len(used)
+                  assert max(errors)<.035*h,(body.name,max(errors),h)
+                  out.append(dict(role=body.name,max_surface_offset=max(errors),mean_surface_offset=sum(errors)/len(errors)))
+              return out
+          checks=[]
+          for f in (1,13,48,185):
+              s.frame_set(f)
+              bpy.context.view_layer.update()
+              checks.append(dict(frame=f,results=check()))
+          s.frame_set(13)
+          bpy.context.view_layer.update()
+          baseline=[points(ob) for _,ob,_,_ in pairs]
+          saved=[]
+          for _,_,_,rig in pairs:
+              bone=rig.pose.bones["upperarm01.L"]
+              saved.append((bone,bone.matrix_basis.copy()))
+              bone.rotation_mode="QUATERNION"
+              from mathutils import Quaternion
+              bone.rotation_quaternion=bone.rotation_quaternion @ Quaternion((0,0,1),math.radians(15))
+          bpy.context.view_layer.update()
+          motion=[]
+          for (_,ob,_,_),before in zip(pairs,baseline):
+              delta=max((a-b).length for a,b in zip(points(ob),before))
+              assert delta>1e-5,(ob.name,delta)
+              motion.append(delta)
+          checks.append(dict(pose_stress=True,results=check(),garment_motion=motion))
+          s.cycles.samples=32
+          s.cycles.use_denoising=False
+          s.render.filepath=os.path.abspath("output/02-arm-stress.png")
+          bpy.ops.render.render(write_still=True)
+          for bone,mat in saved: bone.matrix_basis=mat
+          bpy.context.view_layer.update()
+          s.render.filepath=os.path.abspath("output/01-relaxed.png")
+          bpy.ops.render.render(write_still=True)
+          json.dump(dict(garments=report,checks=checks,prototype=True),open("output/garment-audit.json","w"),indent=2)
+          print("GARMENT_AUDIT",json.dumps(dict(garments=report,checks=checks)))
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/garment-rig.blend"))
+          PY
+          blender -b previous/pose-review.blend --python-exit-code 1 --python garment.py
+          test -s output/garment-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-garment-rig
+          path: output/
+          if-no-files-found: warn
