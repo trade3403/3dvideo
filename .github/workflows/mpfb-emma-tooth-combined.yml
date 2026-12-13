@@ -1,0 +1,37 @@
+name: MPFB Emma combined tooth island contact sweep
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-emma-tooth-combined.yml'
+      - 'scripts/mpfb_emma_tooth_combined.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_emma_tooth_combined.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify and extract pinned tongue candidate artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16674331463/zip -o candidate.zip
+          echo '4f7975cdb1fc543e1b32f08fdf813f30c5f659a5199c75d56a5132fa031f1a1b  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          test -s previous/report.json
+          echo '5dc6d4e396fa846296bda9edf49307f213b5315549bcded74ac54e8368ddb0c3  previous/tongue-clearance.blend' | sha256sum -c
+      - run: |
+          blender -b previous/tongue-clearance.blend --python-exit-code 1 --python scripts/mpfb_emma_tooth_combined.py
+          test -s output/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-emma-tooth-combined
+          path: output/
+          if-no-files-found: warn
