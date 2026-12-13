@@ -55,3 +55,5 @@ P1使用程序生成的刚性分段人物，不代表真实人物蒙皮或自然
 新增实际人物渲染测试 .github/workflows/upstream-cpu-render.yml，提交 a3dbb90570f09b59172c70c69b6ce08d966d0171。复用固定 anim-studio 的模型导入/场景/灯光/相机/渲染配置函数，通过外部适配器使用 Cycles CPU、480x270、12fps、约1秒，检查蒙皮骨骼和姿态变化、视频帧数。测试资产 CesiumMan 来自 KhronosGroup/glTF-Sample-Assets 固定 e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea，CC BY 4.0 © 2017 Cesium，含独立商标标记，仅测试用途，保留来源署名，不作为正式原创人物。尚未验证配音、嘴型或双人场景。下一步查询该提交CI，不重复触发。
 
 实际人物CPU测试通过：首轮49047750342缺numpy，修复36f6363；第二轮49047905660因Blender FFMPEG枚举不兼容失败；修复b03ab5238b3a35001d5ed728711781019df20156使用原生Cycles CPU PNG配置及外部FFmpeg。run 49048025565 / job 150870061397 全部成功。报告 rigs=1 skins=1 pose_delta=1.1995211839675903 frames=0..12 fps=12 seconds=3.199545043999997（含场景保存） device=CPU；13帧合成验证通过。artifact 16648330707。未人工审片，未验证面部、配音或双人对话。下一步检查样片，复用上游嘴型模块进行英语音频到viseme实测，随后选择有面部形变的授权人物。
+
+英语配音及面部曲线阶段：052be46 run 49048318151 因 Python 3.14 不兼容 Kokoro 0.9.4 失败；ec79c178313a995033234ef28811cd9496e73072 固定 Ubuntu 24.04/Python 3.11 后 run 49048566600 job 150871844182 全部成功。音频2.10秒，60fps 166帧（含缓冲），37曲线，闭唇3/3，chatter=0，blink=1，QA ok。artifact 16647988749。未使用Whisper精确对齐，未人工听音或验证实际人物面部变形。下一步选用许可明确的面部shape key模型，复用apply_face_curves.py，渲染并合成音频，验证同步及人工审片。
