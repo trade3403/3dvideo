@@ -1,0 +1,126 @@
+name: MPFB clean multicamera dialogue preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-multicam-preview.yml'
+      - 'scripts/mpfb_multicam_preflight.py'
+      - 'scripts/mpfb_multicam_shard.py'
+      - 'scripts/mpfb_multicam_verify.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mpfb-multicam-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_multicam_preflight.py scripts/mpfb_multicam_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify clean multicamera dialogue scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16697709351/zip -o candidate.zip
+          echo '8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          echo 'f6134ba4c77e4646c0202377428f549b75b4d97dcf0bc12441c428583cf3a6cf  previous/clean-coverage.blend' | sha256sum -c
+      - name: Verify interaction baseline report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16694948397/zip -o interaction.zip
+          echo '2dc13c5077e2566edf35fbe137cf8f5bcbd2748ce771677c2b026fac6b1d5862  interaction.zip' | sha256sum -c
+          mkdir -p interaction
+          unzip -p interaction.zip report.json > interaction/report.json
+      - run: blender -b previous/clean-coverage.blend --python-exit-code 1 --python scripts/mpfb_multicam_preflight.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multicam-preflight
+          path: preflight/
+          if-no-files-found: error
+  render:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 47}
+          - {id: shard1, start: 48, end: 93}
+          - {id: shard2, start: 94, end: 139}
+          - {id: shard3, start: 140, end: 185}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_multicam_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify clean multicamera dialogue scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16697709351/zip -o candidate.zip
+          echo '8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          echo 'f6134ba4c77e4646c0202377428f549b75b4d97dcf0bc12441c428583cf3a6cf  previous/clean-coverage.blend' | sha256sum -c
+      - name: Verify scene and render exact shard
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: |
+          blender -b previous/clean-coverage.blend --python-exit-code 1 --python scripts/mpfb_multicam_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          repository: trade3403/english-video
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - run: python3 scripts/mpfb_preview_assemble.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: multicam-preflight
+          path: output/preflight
+      - run: |
+          python3 -c 'import json; p=json.load(open("output/preflight/report.json")); assert p["diagnostic_pass"] and len(p["samples"])==369'
+          python3 scripts/mpfb_multicam_verify.py
+          sha256sum output/dialogue.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpfb-multicam-preview
+          path: |
+            output/dialogue.mp4
+            output/dialogue.srt
+            output/report.json
+            output/frame-expressions.json
+            output/camera-report.json
+            output/preflight/report.json
+          if-no-files-found: error
