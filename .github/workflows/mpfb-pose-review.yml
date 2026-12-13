@@ -42,7 +42,7 @@ jobs:
           for body in bodies:
               rig=next(m.object for m in body.modifiers if m.type=="ARMATURE")
               bpy.context.view_layer.update()
-              candidates=[b for b in rig.pose.bones if any(t in b.name.lower().replace("_","") for t in ("upperarm","uparm")) and not any(t in b.name.lower() for t in ("twist","helper","ctrl"))]
+              candidates=[rig.pose.bones[n] for n in ("upperarm01.L","upperarm01.R")]
               assert len(candidates)==2, [b.name for b in rig.pose.bones]
               for bone in candidates:
                   direction=(rig.matrix_world.to_3x3() @ (bone.tail-bone.head)).normalized()
