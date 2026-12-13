@@ -1,0 +1,436 @@
+name: MPFB dual human dialogue
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths: ['.github/workflows/mpfb-dual.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  human:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg espeak-ng libsndfile1
+      - uses: actions/download-artifact@v4
+        with:
+          name: english-speech-face
+          run-id: 49048566600
+          github-token: ${{ github.token }}
+          path: speech
+      - name: Fetch pinned human generator
+        run: |
+          git clone https://github.com/makehumancommunity/mpfb2.git mpfb2
+          git -C mpfb2 checkout --detach 0bf1118c5918b60c6f86c7ad7f05fa3cf1012613
+          git clone https://github.com/makehumancommunity/extra-targets.git extra-targets
+          git -C extra-targets checkout --detach 7eaba3453134385bb5ea9811ef0b33b85b4b556d
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          mkdir -p output
+          cp speech/voice.wav speech/face.json output/
+          cp animator/LICENSE output/animator-LICENSE.txt
+          cp extra-targets/LICENSE output/face-targets-license.txt
+          git -C extra-targets rev-parse HEAD > output/face-targets-version.txt
+          blender --version
+          git -C mpfb2 rev-parse HEAD > output/upstream.txt
+          find mpfb2 -iname '*license*' -o -iname '*copyright*' > output/license-inventory.txt
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install kokoro==0.9.4 soundfile numpy scipy matplotlib
+      - name: Generate two voices and frame-aligned timeline
+        run: |
+          cat > speech.py <<'PY'
+          import json, math, subprocess
+          import numpy as np
+          import soundfile as sf
+          from kokoro import KPipeline
+          from pathlib import Path
+          p=KPipeline(lang_code="a",device="cpu")
+          script=next(Path("animator").rglob("lipsync.py"))
+          lines=[("Alex","am_michael","I keep thinking about my mistakes."),("Emma","af_heart","A mistake is not your whole story.")]
+          cursor=12
+          chunks=[np.zeros(cursor*1000)]
+          timeline=[]
+          for i,(mesh,voice,text) in enumerate(lines):
+              audio=np.concatenate([np.asarray(a) for _,_,a in p(text,voice=voice,speed=1)])
+              assert len(audio)>24000 and np.isfinite(audio).all()
+              wav=f"output/line{i}.wav"
+              face=f"output/face{i}.json"
+              sf.write(wav,audio,24000)
+              subprocess.run(["python",str(script),"--audio",wav,"--text",text,"--lang","en","--g2p","espeak","--whisper","none","--out",face],check=True)
+              data=json.load(open(face))
+              assert data["qa"]["ok"] and abs(data["duration"]-len(audio)/24000)<.05
+              n=math.ceil(len(audio)/1000)
+              timeline.append(dict(mesh=mesh,text=text,start=cursor+1,end=cursor+n,face=face))
+              chunks.extend([audio,np.zeros(n*1000-len(audio)+24*1000)])
+              cursor+=n+24
+          sf.write("output/dialogue.wav",np.concatenate(chunks),24000)
+          json.dump(dict(lines=timeline,frames=cursor,fps=24),open("output/timeline.json","w"),indent=2)
+          PY
+          python speech.py
+      - name: Generate adult human and bind standard rig
+        run: |
+          cat > human.py <<'PY'
+          import bpy,sys,os,json,math
+          from mathutils import Vector
+          assert bpy.app.version >= (4,2,0), bpy.app.version_string
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          import addon_utils,importlib
+          repo=bpy.context.preferences.extensions.repos.get("user_default")
+          if repo is None:
+              repo=next(r for r in bpy.context.preferences.extensions.repos if not r.remote_url)
+          import shutil
+          dest=os.path.join(repo.directory,"mpfb")
+          os.makedirs(repo.directory,exist_ok=True)
+          shutil.copytree(os.path.abspath("mpfb2/src/mpfb"),dest,dirs_exist_ok=True)
+          bpy.ops.extensions.repo_refresh_all()
+          module="bl_ext."+repo.module+".mpfb"
+          addon=addon_utils.enable(module,default_set=True)
+          assert addon is not None, module
+          HumanService=importlib.import_module(module+".services.humanservice").HumanService
+          TargetService=importlib.import_module(module+".services.targetservice").TargetService
+          FaceService=importlib.import_module(module+".services.faceservice").FaceService
+          from pathlib import Path
+          import gzip
+          names=["jawOpen","mouthPucker","mouthSmileLeft","mouthSmileRight","eyeBlinkLeft","eyeBlinkRight","mouthClose","mouthFunnel"]
+          curves=json.load(open("speech/face.json"))["curves"]
+          assert "jawOpen" in curves
+          json.dump({n:"!ex-"+n for n in names if n in curves},open("output/map.json","w"))
+          targetdir=Path(dest)/"data"/"targets"/"faceunits_test"
+          targetdir.mkdir(parents=True,exist_ok=True)
+          for name in names:
+              matches=[p for p in Path("extra-targets").rglob("*") if p.is_file() and p.name.lower() in (name.lower()+".target",name.lower()+".target.gz") and "faceunits01" in str(p)]
+              assert len(matches)==1,(name,matches)
+              src=matches[0]
+              raw=gzip.decompress(src.read_bytes()) if src.name.endswith(".gz") else src.read_bytes()
+              (targetdir/(name+".target.gz")).write_bytes(gzip.compress(raw))
+          macro=TargetService.get_default_macro_info_dict()
+          role=os.environ["ROLE"]
+          macro.update(gender=.8 if role=="Alex" else .2,age=.5,weight=.45 if role=="Alex" else .35,muscle=.5 if role=="Alex" else .3)
+          body=HumanService.create_human(macro_detail_dict=macro)
+          body.name=role
+          assert len(body.data.vertices)>5000
+          rig=HumanService.add_builtin_rig(body,"default")
+          assert rig and len(rig.data.bones)>20
+          assert any(m.type=="ARMATURE" and m.object==rig for m in body.modifiers)
+          bpy.context.view_layer.update()
+          bones=list(rig.pose.bones)
+          head=next(b for b in bones if b.name.lower()=="head")
+          head.rotation_mode="XYZ"
+          head.rotation_euler=(0,0,0)
+          head.keyframe_insert(data_path="rotation_euler",frame=1)
+          head.rotation_euler=(.12,0,.1)
+          head.keyframe_insert(data_path="rotation_euler",frame=12)
+          s=bpy.context.scene
+          def evaluated(frame):
+              s.frame_set(frame)
+              bpy.context.view_layer.update()
+              obj=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+              return [v.co.copy() for v in obj.data.vertices]
+          a,b=evaluated(1),evaluated(12)
+          assert len(a)==len(b)
+          delta=max((x-y).length for x,y in zip(a,b))
+          assert delta>1e-5
+          # Verify actual facial mesh deformation with head held fixed.
+          s.frame_set(1)
+          FaceService.set_expression(body,{name:.7 for name in names})
+          blocks=body.data.shape_keys.key_blocks
+          facial={}
+          for name in names:
+              key=blocks.get("!ex-"+name)
+              assert key is not None,name
+              displacement=max((v.co-w.co).length for v,w in zip(key.data,key.relative_key.data))
+              assert displacement>1e-5,(name,displacement)
+              facial[name]=displacement
+              key.value=0
+              key.keyframe_insert(data_path="value",frame=1)
+              key.value=.7 if name=="jawOpen" else .35
+              key.keyframe_insert(data_path="value",frame=12)
+          json.dump(facial,open("output/deformation.json","w"),indent=2)
+          print("FACIAL_DEFORMATION",facial)
+          # Head-only preview; no external clothing or hair assets used.
+          s.frame_set(1)
+          mat=bpy.data.materials.new("Preview skin")
+          mat.use_nodes=True
+          p=mat.node_tree.nodes.get("Principled BSDF")
+          p.inputs["Base Color"].default_value=(.48,.28,.19,1)
+          p.inputs["Roughness"].default_value=.48
+          body.data.materials.clear()
+          body.data.materials.append(mat)
+          # Original procedural skin shader, no third-party texture dependency.
+          p.inputs["Subsurface Weight"].default_value=.08
+          p.inputs["Subsurface Radius"].default_value=(1,.45,.25)
+          nodes=mat.node_tree.nodes
+          links=mat.node_tree.links
+          noise=nodes.new("ShaderNodeTexNoise")
+          noise.inputs["Scale"].default_value=180
+          noise.inputs["Detail"].default_value=2
+          bump=nodes.new("ShaderNodeBump")
+          bump.inputs["Strength"].default_value=.12
+          bump.inputs["Distance"].default_value=.00015
+          links.new(noise.outputs["Fac"],bump.inputs["Height"])
+          links.new(bump.outputs["Normal"],p.inputs["Normal"])
+          for poly in body.data.polygons: poly.use_smooth=True
+          # Use the rig's actual eye bone centers; fail if no paired eye bones.
+          eye_bones=[b for b in rig.data.bones if "eye" in b.name.lower() and not any(x in b.name.lower() for x in ("lid","brow","target","ctrl"))]
+          print("EYE_BONES",[(b.name,list(b.head_local)) for b in eye_bones])
+          assert len(eye_bones)==2,[b.name for b in eye_bones]
+          def material(name,color,rough):
+              m=bpy.data.materials.new(name)
+              m.use_nodes=True
+              q=m.node_tree.nodes.get("Principled BSDF")
+              q.inputs["Base Color"].default_value=(*color,1)
+              q.inputs["Roughness"].default_value=rough
+              return m
+          white=material("Sclera",(.72,.68,.62),.24)
+          iris=material("Iris",(.10,.055,.025),.28)
+          pupil=material("Pupil",(.006,.004,.003),.2)
+          def sphere(name,loc,scale,mat,bone):
+              bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,location=loc)
+              ob=bpy.context.object
+              ob.name=name
+              ob.scale=scale
+              ob.data.materials.append(mat)
+              for poly in ob.data.polygons: poly.use_smooth=True
+              world=ob.matrix_world.copy()
+              ob.parent=rig
+              ob.parent_type="BONE"
+              ob.parent_bone=bone.name
+              bpy.context.view_layer.update()
+              ob.matrix_world=world
+              return ob
+          for bone in eye_bones:
+              c=rig.matrix_world @ bone.head_local
+              sphere("Sclera_"+bone.name,c,(.012,.012,.012),white,bone)
+              sphere("Iris_"+bone.name,c+Vector((0,-.011,0)),(.005,.002,.005),iris,bone)
+              sphere("Pupil_"+bone.name,c+Vector((0,-.0128,0)),(.0025,.0008,.0025),pupil,bone)
+          assert len([o for o in bpy.context.scene.objects if o.name.startswith("Sclera_")])==2
+          # Fit original procedural accessories to evaluated head and torso geometry.
+          from mathutils import Vector
+          import random
+          rng=random.Random(42)
+          bpy.context.view_layer.update()
+          ev=body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+          points=[ev.matrix_world @ v.co for v in ev.data.vertices]
+          eye_center=sum((rig.matrix_world @ b.head_local for b in eye_bones),Vector())/2
+          upper=[v for v in points if v.z>eye_center.z+.025 and abs(v.x-eye_center.x)<.13]
+          assert len(upper)>50
+          top=max(v.z for v in upper)
+          assert .025<top-eye_center.z<.20
+          scalp=[v for v in upper if v.z>eye_center.z+.045]
+          assert len(scalp)>30
+          lo=[min(v[i] for v in scalp) for i in range(3)]
+          hi=[max(v[i] for v in scalp) for i in range(3)]
+          hairmat=material("Dark brown hair",(.035,.018,.009) if role=="Alex" else (.16,.065,.025),.65)
+          def attach(ob,bone):
+              bpy.context.view_layer.update()
+              world=ob.matrix_world.copy()
+              ob.parent=rig
+              ob.parent_type="BONE"
+              ob.parent_bone=bone.name
+              bpy.context.view_layer.update()
+              ob.matrix_world=world
+          # Short hair cap with swept strand curves, deliberately a prototype.
+          cx=(lo[0]+hi[0])/2
+          cy=(lo[1]+hi[1])/2
+          rx=(hi[0]-lo[0])/2+.003
+          ry=(hi[1]-lo[1])/2+.003
+          rz=max(.025,(top-eye_center.z)*.72)
+          cz=top-rz+.003
+          verts=[]
+          faces=[]
+          rings=12
+          segments=48
+          for j in range(rings+1):
+              theta=.015+(1.72-.015)*j/rings
+              for k in range(segments):
+                  phi=2*math.pi*k/segments
+                  verts.append((cx+rx*math.sin(theta)*math.cos(phi),cy+ry*math.sin(theta)*math.sin(phi),cz+rz*math.cos(theta)))
+          for j in range(rings):
+              for k in range(segments):
+                  a=j*segments+k
+                  b=j*segments+(k+1)%segments
+                  faces.append((a,b,b+segments,a+segments))
+          mesh=bpy.data.meshes.new("HairCapMesh")
+          mesh.from_pydata(verts,[],faces)
+          mesh.update()
+          cap=bpy.data.objects.new("HairCap",mesh)
+          s.collection.objects.link(cap)
+          mesh.materials.append(hairmat)
+          for poly in mesh.polygons: poly.use_smooth=True
+          attach(cap,head)
+          def strands(name,paths,radius):
+              cu=bpy.data.curves.new(name,"CURVE")
+              cu.dimensions="3D"
+              cu.bevel_depth=radius
+              cu.bevel_resolution=1
+              for path in paths:
+                  sp=cu.splines.new("POLY")
+                  sp.points.add(len(path)-1)
+                  for p,v in zip(sp.points,path): p.co=(*v,1)
+              ob=bpy.data.objects.new(name,cu)
+              s.collection.objects.link(ob)
+              cu.materials.append(hairmat)
+              attach(ob,head)
+              return ob
+          paths=[]
+          for k in range(180):
+              phi=rng.uniform(0,2*math.pi)
+              paths.append([(cx+(rx+.002)*math.sin(t)*math.cos(phi+.3*t),cy+(ry+.002)*math.sin(t)*math.sin(phi+.3*t),cz+(rz+.002)*math.cos(t)) for t in [.12,.4,.7,1,1.3,1.6]])
+          strands("SweptHair",paths,.00055)
+          for bone in eye_bones:
+              c=rig.matrix_world @ bone.head_local
+              paths=[]
+              for j in range(5):
+                  paths.append([(c.x+x*.004,c.y-.013,c.z+.018+.003*(1-(x/4)**2)+j*.0006) for x in range(-4,5)])
+              strands("Brow_"+bone.name,paths,.00065)
+          # Torso garment proxy: copy actual torso surface polygons and offset normals.
+          # Exclude head, hands and lower body; this is not a fitted commercial shirt.
+          z0=eye_center.z-.42
+          z1=eye_center.z-.16
+          evmesh=ev.data
+          selected=[p for p in evmesh.polygons if all(z0<(ev.matrix_world @ evmesh.vertices[i].co).z<z1 and abs((ev.matrix_world @ evmesh.vertices[i].co).x-eye_center.x)<.19 for i in p.vertices)]
+          assert len(selected)>20
+          used=sorted({i for p in selected for i in p.vertices})
+          idx={i:j for j,i in enumerate(used)}
+          garmentmesh=bpy.data.meshes.new("TorsoGarmentMesh")
+          garmentmesh.from_pydata([tuple(ev.matrix_world @ (evmesh.vertices[i].co+evmesh.vertices[i].normal*.003)) for i in used],[],[tuple(idx[i] for i in p.vertices) for p in selected])
+          garmentmesh.update()
+          garment=bpy.data.objects.new("TorsoGarment",garmentmesh)
+          s.collection.objects.link(garment)
+          garmentmesh.materials.append(material("Navy fabric",(.025,.065,.12) if role=="Alex" else (.23,.045,.075),.85))
+          for poly in garmentmesh.polygons: poly.use_smooth=True
+          # Static torso proxy; only head animation is used in this fixture.
+          assert len(garmentmesh.polygons)>20
+          json.dump(dict(hair_vertices=len(verts),hair_strands=180,brows=2,garment_faces=len(selected),scalp_bounds=[lo,hi]),open("output/accessories.json","w"),indent=2)
+          center=rig.matrix_world @ head.head
+          target=center+Vector((0,0,-.025))
+          bpy.ops.object.camera_add(location=target+Vector((0,-3,.03)))
+          cam=bpy.context.object
+          cam.rotation_euler=(target-cam.location).to_track_quat("-Z","Y").to_euler()
+          cam.data.type="ORTHO"
+          cam.data.ortho_scale=.58
+          s.camera=cam
+          for offset,energy in [((1,-2,2),180),((-1,-1,.5),90)]:
+              bpy.ops.object.light_add(type="AREA",location=target+Vector(offset))
+              light=bpy.context.object
+              light.data.energy=energy
+              light.data.size=2
+              light.rotation_euler=(target-light.location).to_track_quat("-Z","Y").to_euler()
+          s.world=bpy.data.worlds.new("Studio")
+          s.world.use_nodes=True
+          s.world.node_tree.nodes["Background"].inputs[0].default_value=(.2,.2,.2,1)
+          s.render.engine="CYCLES"
+          s.cycles.device="CPU"
+          s.cycles.samples=8
+          s.cycles.use_denoising=False
+          s.render.fps=24
+          s.render.resolution_x=640
+          s.render.resolution_y=640
+          s.render.resolution_percentage=100
+          s.render.image_settings.file_format="PNG"
+          keys=body.data.shape_keys
+          report=dict(blender=bpy.app.version_string,vertices=len(body.data.vertices),bones=len(bones),head_deformation=delta,shape_keys=[k.name for k in keys.key_blocks] if keys else [],preview_only=True)
+          json.dump(report,open("output/human.json","w"),indent=2)
+          print(report)
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/"+role+".blend"))
+          # The speech adapter replaces the temporary expression action.
+          PY
+          for role in Alex Emma; do
+            ROLE="$role" blender -b --python-exit-code 1 --python human.py
+            test -s "output/$role.blend"
+          done
+      - name: Assemble independent characters and shared camera
+        run: |
+          cat > assemble.py <<'PY'
+          import bpy,os
+          from mathutils import Vector
+          s=bpy.context.scene
+          alex=bpy.data.objects["Alex"]
+          first=[o for o in s.objects if o.type not in {"CAMERA","LIGHT"}]
+          with bpy.data.libraries.load(os.path.abspath("output/Emma.blend"),link=False) as (src,dst):
+              dst.objects=[n for n in src.objects if n not in [o.name for o in s.objects if o.type in {"CAMERA","LIGHT"}]]
+          second=[o for o in dst.objects if o is not None and o.type not in {"CAMERA","LIGHT"}]
+          for o in second: s.collection.objects.link(o)
+          emma=bpy.data.objects["Emma"]
+          assert alex.data.shape_keys!=emma.data.shape_keys
+          for group,dx in [(first,-.24),(second,.24)]:
+              for o in group:
+                  if o.parent not in group: o.location.x+=dx
+          bpy.context.view_layer.update()
+          for ob in (alex,emma):
+              ob.data.shape_keys.animation_data_clear()
+              for k in ob.data.shape_keys.key_blocks:
+                  if k.name.startswith("!ex-"): k.value=0
+          s.camera.data.ortho_scale=1.05
+          s.render.resolution_x=960
+          s.render.resolution_y=540
+          bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath("output/base.blend"))
+          PY
+          blender -b output/Alex.blend --python-exit-code 1 --python assemble.py
+      - name: Apply independent upstream facial actions
+        run: |
+          script=$(find animator -name apply_face_curves.py -type f -print -quit)
+          for i in 0 1; do
+            read -r mesh start < <(python -c "import json; x=json.load(open('output/timeline.json'))['lines'][$i]; print(x['mesh'],x['start'])")
+            input=output/base.blend
+            if [ "$i" = 1 ]; then input=output/face0.blend; fi
+            blender -b "$input" --python-exit-code 1 --python "$script" -- --curves "output/face$i.json" --mesh "$mesh" --map output/map.json --start-frame "$start" --save "output/face$i.blend" --report "output/map$i.json"
+          done
+      - name: Verify independent speaking turns and render
+        run: |
+          cat > render.py <<'PY'
+          import bpy,json,os,time
+          t=json.load(open("output/timeline.json"))
+          s=bpy.context.scene
+          s.frame_start=1
+          s.frame_end=t["frames"]
+          for i,line in enumerate(t["lines"]):
+              report=json.load(open(f"output/map{i}.json"))
+              assert report["keys_written"]>0
+              key=bpy.data.objects[line["mesh"]].data.shape_keys.key_blocks["!ex-jawOpen"]
+              other=t["lines"][1-i]
+              def sample(a,b):
+                  vals=[]
+                  for f in range(a,b+1):
+                      s.frame_set(f)
+                      vals.append(float(key.value))
+                  return vals
+              active=sample(line["start"],line["end"])
+              inactive=sample(other["start"],other["end"])
+              assert max(active)-min(active)>.05
+              assert max(inactive)-min(inactive)<.02 and max(inactive)<.1
+          start=time.monotonic()
+          s.render.filepath=os.path.abspath("output/frame_")
+          bpy.ops.render.render(animation=True)
+          json.dump(dict(frames=s.frame_end,seconds=time.monotonic()-start),open("output/render.json","w"))
+          PY
+          blender -b output/face1.blend --python-exit-code 1 --python render.py
+      - name: Encode and verify
+        run: |
+          ffmpeg -v error -framerate 24 -pattern_type glob -i 'output/frame_*.png' -i output/dialogue.wav -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest output/dialogue.mp4
+          ffprobe -v error -show_streams -of json output/dialogue.mp4 > output/video.json
+          python - <<'PY'
+          import json
+          t=json.load(open("output/timeline.json"))
+          streams=json.load(open("output/video.json"))["streams"]
+          v=next(s for s in streams if s["codec_type"]=="video")
+          a=next(s for s in streams if s["codec_type"]=="audio")
+          assert int(v["nb_frames"])==t["frames"]
+          assert abs(float(v["duration"])-float(a["duration"]))<.15
+          print(json.load(open("output/render.json")))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-dual
+          path: |
+            output/*.json
+            output/*.mp4
+            output/*.wav
+            output/*.blend
+            output/*.txt
