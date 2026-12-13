@@ -1,0 +1,36 @@
+name: MPFB dynamic garment and hair contact diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-garment-hair-review.yml'
+      - 'scripts/mpfb_garment_hair_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_garment_hair_review.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify and extract head-gesture candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16682500232/zip -o candidate.zip
+          echo 'e23beb6350b715df3f6c458a7d4235cbef0351cc984d30c8b2f932de041940dd  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          sha256sum previous/head-gesture.blend
+      - run: |
+          blender -b previous/head-gesture.blend --python-exit-code 1 --python scripts/mpfb_garment_hair_review.py
+          test -s output/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mpfb-garment-hair-review
+          path: output/
+          if-no-files-found: warn
