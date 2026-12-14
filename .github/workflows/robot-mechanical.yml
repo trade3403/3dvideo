@@ -1,0 +1,42 @@
+name: Original robot mechanical prototype
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/robot-mechanical.yml'
+      - 'scripts/robot_mechanical.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: robot-mechanical-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  mechanical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/robot_mechanical.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen human preview provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16735533831/zip" -o frozen.zip
+          echo 'dde8437acfa7c6e240f6f795412b9cb874fec897c6c78bc61fcb54e823aac962  frozen.zip' | sha256sum -c
+          unzip -q frozen.zip -d frozen
+          echo '6b5b7d961c437b9832e53c5f90c03f9801f1f536cecf69d9855663a25c4b1aea  frozen/dialogue.mp4' | sha256sum -c
+      - name: Build and check independent mechanical robot
+        run: |
+          blender -b --factory-startup --python-exit-code 1 --python scripts/robot_mechanical.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frames"]==144 and r["sample_count"]==287 and len(r["renders"])==4 and len(r["reload_checks"])==12 and len(r["expressions"])==3 and r["max_rigidity_error"]<1e-5 and r["max_edge_relative_error"]<.001 and not r["human_integration_verified"]'
+          echo '6b5b7d961c437b9832e53c5f90c03f9801f1f536cecf69d9855663a25c4b1aea  frozen/dialogue.mp4' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robot-mechanical-diagnostic
+          path: output/
+          if-no-files-found: warn
