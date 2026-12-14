@@ -23,6 +23,9 @@ scene=bpy.context.scene;roles=("Alex","Emma")
 new={r:bpy.data.objects[bake["roles"][r]["mesh_name"]] for r in roles}
 old={r:bpy.data.objects[r+".story_teeth_rigid"] for r in roles}
 assert all(o.hide_render for o in old.values()) and all(not o.hide_render for o in new.values())
+# Keep hidden backup render-invisible but evaluate its animated mesh for rays.
+for o in old.values():o.hide_set(False)
+bpy.context.view_layer.update()
 report={"diagnostic_pass":False,"candidate_saved":False,"ready_for_render":False,"visual_acceptance":False,"new_asset_accepted":False,
  "original_rigidity_gate_pass":False,"original_zero_overlap_gate_waived":False,"source_blend_sha256":sha(source),
  "bake_report_sha256":sha("bake/report.json"),"visual_report_sha256":sha("visual/report.json"),
