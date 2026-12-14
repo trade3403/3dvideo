@@ -169,7 +169,9 @@ for tick in range(2,1441):
     if tick%120==0:
         save();print("STORY30_PREFLIGHT",tick/2,flush=True)
 assert len(report["samples"])==1439 and report["digit_checks"]==5756
-assert report["camera_checks"]==report["wall_checks"]==720 and report["closeup_checks"]==424
+expected_close={"begin_again_030":424,"begin_again_060_part2":372}[timeline["story_id"]]
+assert expected_close==sum(x["end"]-x["start"]+1 for x in timeline["shots"] if x["view"]!="dual")
+assert report["camera_checks"]==report["wall_checks"]==720 and report["closeup_checks"]==expected_close
 report["oral_peaks"]={r:np.max([x["oral"][r] for x in report["samples"]],axis=0).tolist() for r in roles}
 report["limitations"]="Read-only sampled preview gate, first-frame relative tooth edge check and dominant-weight digit triangle subsets; not continuous collision, signed penetration, full self-collision, audio listening, phoneme accuracy or artistic acceptance."
 report["diagnostic_pass"]=True
