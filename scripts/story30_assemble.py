@@ -5,11 +5,22 @@ out=P("output");out.mkdir(exist_ok=True)
 frames=P("assembled-frames");frames.mkdir(exist_ok=True)
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 audio=P("story/dialogue.wav");timeline=P("story/timeline.json")
-assert sha(audio)=="d7d3151b5f0b03b5bc114963af5b9742541abc23354843e532c34a8670f1855f"
-assert sha(timeline)=="ab34b3332fca036e72e14af41b18b5a9c9b997ae6e574953b461df35889c718e"
 data=json.loads(timeline.read_text());pre=json.loads(P("gate/report.json").read_text())
+story_id=data["story_id"]
+expected_audio,expected_timeline,expected_close={
+    "begin_again_030":("d7d3151b5f0b03b5bc114963af5b9742541abc23354843e532c34a8670f1855f","ab34b3332fca036e72e14af41b18b5a9c9b997ae6e574953b461df35889c718e",424),
+    "begin_again_060_part2":("9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978","e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff",372)
+}[story_id]
+assert sha(audio)==expected_audio and sha(timeline)==expected_timeline
+assert expected_close==sum(x["end"]-x["start"]+1 for x in data["shots"] if x["view"]!="dual")
 assert pre["diagnostic_pass"] and pre["ready_for_preview_render"] and len(pre["samples"])==1439
-assert pre["digit_checks"]==5756 and pre["camera_checks"]==pre["wall_checks"]==720 and pre["closeup_checks"]==424
+assert pre["digit_checks"]==5756 and pre["camera_checks"]==pre["wall_checks"]==720 and pre["closeup_checks"]==expected_close
+if story_id=="begin_again_060_part2":
+    seam=json.loads(P("gate/chapter-seam-report.json").read_text())
+    assert seam["diagnostic_pass"] and (seam["first_global_frame"],seam["second_global_frame"])==(720,721)
+    assert seam["first_blend_sha256"]=="449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333"
+    assert seam["second_blend_sha256"]=="addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1"
+    shutil.copyfile("gate/chapter-seam-report.json",out/"chapter-seam-report.json")
 assert data["fps"]==24 and data["frames"]==720 and len(data["shots"])==13 and len(data["lines"])==6
 with wave.open(str(audio)) as w:
     assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes())==(1,2,24000,720000)
@@ -77,6 +88,6 @@ shutil.copyfile(srt,out/"dialogue.srt")
 shutil.copyfile("gate/report.json",out/"preflight-report.json")
 shutil.copyfile(timeline,out/"timeline.json")
 (out/"frame-expressions.json").write_text(json.dumps(samples,indent=2))
-report={"diagnostic_pass":True,"frames":720,"fps":24,"resolution":[960,540],"audio_seconds":30,"video_seconds":float(v["duration"]),"audio_stream_seconds":float(a["duration"]),"decoded":True,"camera_cuts":cuts,"speaker_jaw_checks":speaker,"shard_timings":timings,"sum_shard_seconds":sum(t["seconds"] for t in timings),"sum_frame_render_seconds":sum(r["render_seconds"] for r in samples),"render_span_seconds":max(t["end"] for t in timings)-min(t["start"] for t in timings),"mp4_sha256":sha(video),"source_audio_sha256":sha(audio),"source_timeline_sha256":sha(timeline),"subtitle_sha256":sha(out/"dialogue.srt"),"visual_acceptance":False,"phoneme_sync_verified":False,"continuous_collision_verified":False,"note":"Eight bounded shards; no same-run serial control or production cost guarantee. Camera callbacks and jaw peaks are not artistic or phoneme acceptance."}
+report={"diagnostic_pass":True,"story_id":story_id,"frames":720,"fps":24,"resolution":[960,540],"audio_seconds":30,"video_seconds":float(v["duration"]),"audio_stream_seconds":float(a["duration"]),"decoded":True,"camera_cuts":cuts,"speaker_jaw_checks":speaker,"shard_timings":timings,"sum_shard_seconds":sum(t["seconds"] for t in timings),"sum_frame_render_seconds":sum(r["render_seconds"] for r in samples),"render_span_seconds":max(t["end"] for t in timings)-min(t["start"] for t in timings),"mp4_sha256":sha(video),"source_audio_sha256":sha(audio),"source_timeline_sha256":sha(timeline),"subtitle_sha256":sha(out/"dialogue.srt"),"visual_acceptance":False,"phoneme_sync_verified":False,"continuous_collision_verified":False,"note":"Eight bounded shards; no same-run serial control or production cost guarantee. Camera callbacks and jaw peaks are not artistic or phoneme acceptance."}
 (out/"report.json").write_text(json.dumps(report,indent=2))
 print("STORY30_ASSEMBLE_RESULT",json.dumps(report),flush=True)
