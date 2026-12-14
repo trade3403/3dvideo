@@ -241,7 +241,9 @@ report.update({"body_motion":motion,"non_target_drift":non_target,"head_matrix_d
                "cross_gate_pass":True,"protected_scene_checks":1439,"evaluated_weight_mask_checks":2878})
 report["own_contact_gate_pass"]=all(after[k]<=before[k] and after_peak[k]<=before_peak[k] for k in before)
 save()
-assert len(report["samples"])==1439 and close_checks==424
+expected_close={"begin_again_030":424,"begin_again_060_part2":372}[timeline["story_id"]]
+assert expected_close==sum(x["end"]-x["start"]+1 for x in timeline["shots"] if x["view"]!="dual")
+assert len(report["samples"])==1439 and close_checks==expected_close
 assert non_target<1e-5 and head_error<1e-5 and all(.001<v<.06 for v in motion.values())
 assert intrusions==0 and head_failures==0 and min_gap>1.3
 assert report["own_contact_gate_pass"],(before,after,before_peak,after_peak)
