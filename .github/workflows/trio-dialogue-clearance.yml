@@ -1,0 +1,51 @@
+name: Trio dialogue eight half-frame oral corrections
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-dialogue-clearance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-dialogue-clearance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_clearance.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable trio rigid candidate and dialogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16766286712 ac6e4f2820a335fcef381072f2707e173910a6d38a105a4f4ef304680f8fc88d previous
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo '1e1e6dbeef96c432109dabf44b8e5d6694d33ebf4c004c474f926b0ac654e365  previous/story30-rigid-diagnostic.blend' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+      - name: Correct only measured oral threshold violations
+        run: |
+          blender -b previous/story30-rigid-diagnostic.blend --python-exit-code 1 --python scripts/story30_clearance.py
+          test -s output/story30-clearance-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["story_id"]=="small_steps_trio_030" and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and r["protected_scene_checks"]==1439 and len(r["corrections"])==8 and {(x["frame"],x["role"]) for x in r["corrections"]}=={(39.5,"Alex"),(41.5,"Alex"),(147.5,"Emma"),(151.5,"Emma"),(402.5,"Alex"),(406.5,"Alex"),(530.5,"Emma"),(534.5,"Emma")} and all(x["kind"]=="tongue" and x["selected"] for x in r["corrections"]) and len(r["reload_checks"])==26 and r["max_unchanged_tongue_drift"]<1e-6 and r["max_unchanged_tooth_drift"]==0 and r["max_changed_tooth_displacement"]==0 and max(r["rigid_edge_error"].values())<.005 and r["historical_oral_peak_limits"]=={"Alex":[0,389,0],"Emma":[57,387,0]} and r["human_only_diagnostic"] and not r["robot_integrated"] and not r["director_timeline_rewritten"] and not r["ready_for_render"]'
+          echo '1e1e6dbeef96c432109dabf44b8e5d6694d33ebf4c004c474f926b0ac654e365  previous/story30-rigid-diagnostic.blend' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-dialogue-clearance-diagnostic
+          path: output/
+          if-no-files-found: warn
