@@ -1,0 +1,96 @@
+name: Six-second original trio preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/robot-trio-preview.yml'
+      - 'scripts/robot_trio_shard.py'
+      - 'scripts/robot_trio_assemble.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: robot-trio-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: 0, start: 1, end: 36}
+          - {id: 1, start: 37, end: 72}
+          - {id: 2, start: 73, end: 108}
+          - {id: 3, start: 109, end: 144}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/robot_trio_shard.py scripts/robot_trio_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Fetch immutable collision and voice candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16753530941 428f738c9776e30ebcbcb870ca10db71f5e4333bf432ebbf9cf1dee558ef2572 collision
+          fetch 16742410455 011177e705e3f0d3d82736c911e89e15a7d3c54cf97f9cefef61239db6f9b3bd voice
+      - name: Render exact accepted shard
+        env:
+          SHARD: ${{ matrix.id }}
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+        run: blender -b collision/trio-collision-candidate.blend --python-exit-code 1 --python scripts/robot_trio_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trio-frames-${{ matrix.id }}
+          path: frames/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m py_compile scripts/robot_trio_assemble.py
+          python -m pip install numpy
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: trio-frames-*
+          path: inputs
+      - name: Fetch accepted collision report and original voice
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16753530941 428f738c9776e30ebcbcb870ca10db71f5e4333bf432ebbf9cf1dee558ef2572 collision
+          fetch 16742410455 011177e705e3f0d3d82736c911e89e15a7d3c54cf97f9cefef61239db6f9b3bd voice
+      - name: Assemble and fully decode preview
+        run: |
+          python scripts/robot_trio_assemble.py
+          python -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["decoded"] and r["frames"]==144 and r["duration_seconds"]==6 and r["audio_samples"]==144000 and len(r["camera_cuts"])==5 and r["open_frames"]==42 and r["silent_open_frames"]==0 and not r["human_dialogue_verified"]'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: robot-trio-preview
+          path: output/
+          if-no-files-found: error
