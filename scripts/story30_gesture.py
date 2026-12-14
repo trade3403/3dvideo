@@ -32,7 +32,7 @@ report={"diagnostic_pass":False,"ready_for_render":False,"visual_acceptance":Fal
 def save():
     (out/"report.json").write_text(json.dumps(report,indent=2))
 save()
-def geometry(o):
+def geometry(o,groupids=None):
     evaluated=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
     mesh=evaluated.to_mesh()
     try:
@@ -44,7 +44,14 @@ def geometry(o):
         assert len(p) and t and np.isfinite(p).all()
         key=(len(p),hashlib.sha256(repr(polygons).encode()).hexdigest())
         b=BVHTree.FromPolygons([Vector(v) for v in p],t,all_triangles=True,epsilon=0)
-        return p,ids,polygons,key,b,p.min(0),p.max(0),t
+        # Read weights from the same evaluated mesh as the world-space vertices.
+        # Modifiers can change vertex count and ordering relative to o.data.
+        mask=None
+        if groupids is not None:
+            mask=np.array([any(g.group in groupids and g.weight>1e-8 for g in v.groups)
+                           for v in mesh.vertices],dtype=bool)
+            assert len(mask)==len(p) and mask.sum()>20 and (~mask).sum()>100,(o.name,len(p),int(mask.sum()))
+        return p,ids,polygons,key,b,p.min(0),p.max(0),t,mask
     finally:
         evaluated.to_mesh_clear()
 def contacts(a,b):
@@ -73,7 +80,7 @@ right=s.camera.matrix_world.to_3x3().col[0].normalized()
 toward=s.camera.matrix_world.to_3x3().col[2].normalized()
 B0=np.array([tuple(s.camera.matrix_world.to_3x3().col[i].normalized()) for i in range(3)])
 centers={r:Vector(tuple(geometry(bodies[r])[0].mean(0))) for r in roles}
-bones={};rest={};axes={};masks={}
+bones={};rest={};axes={};masks={};affected_groups={};body_topology={}
 for r,rig in rigs.items():
     other=next(x for x in roles if x!=r)
     sign=1 if (centers[r]-centers[other]).dot(right)>0 else -1
@@ -99,14 +106,27 @@ for r,rig in rigs.items():
     axes[r]=(world.to_quaternion().inverted()@axis.normalized()).normalized()
     affected={bone.name}|{b.name for b in bone.children_recursive}
     groupids={g.index for g in bodies[r].vertex_groups if g.name in affected}
-    masks[r]=np.array([any(g.group in groupids and g.weight>1e-8 for g in v.groups) for v in bodies[r].data.vertices])
-    assert masks[r].any() and not masks[r].all()
-    report["bones"][r]={"path":path,"axis":list(axes[r]),"affected_vertices":int(masks[r].sum())}
+    assert groupids,(r,affected)
+    affected_groups[r]=groupids
+    raw_mask=np.array([any(g.group in groupids and g.weight>1e-8 for g in v.groups)
+                       for v in bodies[r].data.vertices],dtype=bool)
+    assert raw_mask.any() and not raw_mask.all()
+    evaluated=geometry(bodies[r],groupids)
+    masks[r]=evaluated[8];body_topology[r]=evaluated[3]
+    report["bones"][r]={"path":path,"axis":list(axes[r]),
+                        "source_vertices":len(raw_mask),"source_affected_vertices":int(raw_mask.sum()),
+                        "evaluated_vertices":len(masks[r]),"affected_vertices":int(masks[r].sum()),
+                        "protected_vertices":int((~masks[r]).sum()),
+                        "affected_groups":sorted(affected),"mask_source":"evaluated_mesh"}
+    print("STORY_GESTURE_MASK",r,json.dumps(report["bones"][r]),flush=True)
 save()
 # Preserve oral, face attachments and hair exactly; only the body and clothing
 # may move in this experiment. Capture the original body positions per sample.
 def sample():
-    gs={n:geometry(bpy.data.objects[n]) for ns in names.values() for n in ns}
+    gs={n:geometry(bpy.data.objects[n],affected_groups.get(n)) for ns in names.values() for n in ns}
+    for r in roles:
+        assert gs[r][3]==body_topology[r],(r,"evaluated topology changed")
+        assert np.array_equal(gs[r][8],masks[r]),(r,"evaluated weight mask changed")
     cs={a+" vs "+b:contacts(gs[a],gs[b])[0] for a,b in pairs}
     oc={};protected={}
     for r in roles:
@@ -119,13 +139,16 @@ def sample():
                 protected[o.name]=signature(g)
     heads={r:np.array(rigs[r].matrix_world@rigs[r].pose.bones["head"].matrix) for r in roles}
     return gs,cs,oc,protected,expr(),heads
-base={}
+base={};topology={}
 for tick in range(2,1441):
     update(tick);gs,cs,oc,protected,ex,heads=sample()
+    for n,g in gs.items():
+        if tick==2:topology[n]=g[3]
+        assert topology[n]==g[3],(tick,n,"baseline topology changed")
     expected=source["samples"][tick-2]
     assert expected["frame"]==tick/2 and cs==expected["contacts"] and oc==expected["oral_after"]
     assert s.camera.name==expected["camera"]
-    for r in roles:assert len(gs[r][0])==len(masks[r])
+    for r in roles:assert len(gs[r][0])==len(masks[r]),(tick,r,len(gs[r][0]),len(masks[r]))
     base[tick]={"contacts":cs,"oral":oc,"protected":protected,"expressions":ex,"heads":heads,
                 "body":{r:gs[r][0] for r in roles},"camera":s.camera.name}
     if tick%240==0:print("STORY_GESTURE_BASELINE",tick/2,flush=True)
@@ -173,6 +196,7 @@ close_checks=0;intrusions=0;head_failures=0
 s.render.resolution_x=960;s.render.resolution_y=540;s.render.resolution_percentage=100
 for tick in range(2,1441):
     update(tick);gs,cs,oc,protected,ex,heads=sample();old=base[tick]
+    assert all(gs[n][3]==topology[n] for n in gs),(tick,"candidate topology changed")
     f=tick//2;shot=shots[f];cam=s.camera
     assert cam.name==old["camera"]==shot["camera"]
     assert oc==old["oral"] and ex==old["expressions"] and protected==old["protected"],(tick,"protected geometry/expression drift")
@@ -214,7 +238,7 @@ report.update({"body_motion":motion,"non_target_drift":non_target,"head_matrix_d
                "contact_totals_before":before,"contact_totals_after":after,"contact_peaks_before":before_peak,
                "contact_peaks_after":after_peak,"closeup_checks":close_checks,"possible_other_triangles":intrusions,
                "head_framing_failures":head_failures,"min_actor_room_gap":min_gap,"oral_gate_pass":True,
-               "cross_gate_pass":True,"protected_scene_checks":1439})
+               "cross_gate_pass":True,"protected_scene_checks":1439,"evaluated_weight_mask_checks":2878})
 report["own_contact_gate_pass"]=all(after[k]<=before[k] and after_peak[k]<=before_peak[k] for k in before)
 save()
 assert len(report["samples"])==1439 and close_checks==424
