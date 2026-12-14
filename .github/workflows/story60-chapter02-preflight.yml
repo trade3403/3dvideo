@@ -1,0 +1,50 @@
+name: One-minute story chapter 02 final preview preflight
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-chapter02-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-chapter02-preflight-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_preflight.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable gesture candidate, seam and chapter timeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16728863324 3963bebb924650200c671853870e8e549145ec8dd1601a42652de3fc69add0e8 previous
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          mv chapters/output/chapter02 story
+          echo 'addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1  previous/story30-gesture-candidate.blend' | sha256sum -c
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+          python3 -c 'import json; s=json.load(open("previous/chapter-seam-report.json")); assert s["diagnostic_pass"] and (s["first_global_frame"],s["second_global_frame"])==(720,721) and s["first_blend_sha256"]=="449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333" and s["second_blend_sha256"]=="addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1" and s["actor_mesh_count"]==16 and s["room_mesh_count"]==17'
+      - name: Recheck every saved candidate sample without rendering
+        run: |
+          blender -b previous/story30-gesture-candidate.blend --python-exit-code 1 --python scripts/story30_preflight.py
+          python3 -c 'import json; r=json.load(open("preflight/report.json")); assert r["diagnostic_pass"] and r["ready_for_preview_render"] and len(r["samples"])==1439 and r["digit_checks"]==5756 and r["camera_checks"]==r["wall_checks"]==720 and r["closeup_checks"]==372'
+          echo 'addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1  previous/story30-gesture-candidate.blend' | sha256sum -c
+          cp previous/chapter-seam-report.json preflight/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story60-chapter02-preflight-report
+          path: preflight/
+          if-no-files-found: warn
