@@ -1,0 +1,49 @@
+name: Trio bounded human gesture diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-gesture-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-gesture-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_gesture_diagnostic.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen spatial scene and human baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16773470824 0d9d9dfbde86252782b54c095ddd75285282ec4234723e72c4afe3309e97a98f previous
+          fetch 16802662566 16ec87493dff45f0426f2e63f8fda97db98a6f8f277ad01a209d257994886cc1 spatial
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo '88376c2f47581376442431f55b0666c9a65f0038295681f25b5699721f466ef4  spatial/trio-spatial-diagnostic.blend' | sha256sum -c
+          echo '717cdc3b8dfd5b722cc984ecc8ce46c400bc85af42e0bdde836b09b5aab6ae30  spatial/report.json' | sha256sum -c
+      - name: Apply bounded forearm gestures and recheck trio spatial gates
+        run: |
+          blender -b spatial/trio-spatial-diagnostic.blend --python-exit-code 1 --python scripts/trio_gesture_diagnostic.py
+          python3 -c 'import json; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and len(r["samples"])==1439 and len(r["speech_accents"])==4 and r["cross_pair_checks"]==667696 and r["protected_scene_checks"]==1439 and r["robot_matrix_visibility_checks"]==1439 and r["camera_transform_checks"]==1439 and r["evaluated_weight_mask_checks"]==2878 and r["non_target_drift"]<1e-5 and r["head_matrix_drift"]<1e-5 and not r["ready_for_render"] and not r["human_inter_island_gate_pass"] and not r["oral_gate_waived"]; assert r["candidate_saved"]==all(r[k] for k in ("cross_actor_gate_pass","environment_gate_pass","camera_gate_pass","own_contact_gate_pass","motion_gate_pass"))==Path("output/trio-gesture-diagnostic.blend").exists(); assert not r["candidate_saved"] or len(r["reload_checks"])>=28'
+          echo '88376c2f47581376442431f55b0666c9a65f0038295681f25b5699721f466ef4  spatial/trio-spatial-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-gesture-diagnostic
+          path: output/
+          if-no-files-found: warn
