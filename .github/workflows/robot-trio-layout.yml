@@ -1,0 +1,52 @@
+name: Original robot three-character layout
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/robot-trio-layout.yml'
+      - 'scripts/robot_trio_layout.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: robot-trio-layout-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/robot_trio_layout.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable human, mechanical and voice candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16713717255 d5713d6735daaa579c1839b3d26503e75c82a1498af1cc4ad2d92b0bdc20cce0 human
+          fetch 16739003009 454095fa74d774a00359ed0ef8cb864c1302e21d41fc419720d96a039a78dd24 mechanical
+          fetch 16742410455 011177e705e3f0d3d82736c911e89e15a7d3c54cf97f9cefef61239db6f9b3bd robot
+          echo '449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333  human/story30-gesture-candidate.blend' | sha256sum -c
+          echo '7d6c98e9726b60df83d6943843713a6263bc7e55836bac95cb0d5430d2a098e9  mechanical/robot-mechanical-candidate.blend' | sha256sum -c
+          echo 'ecd0b6a8e6b71e8ab4689c46f6fba46907c71feb6e4e9ccd21425aeafa20d910  robot/output/robot-voice-candidate.blend' | sha256sum -c
+          echo 'd896fd3307d38d868dbba5f812d559221084f1c27ea58f4362bb92cb05478f2d  robot/output/dialogue.wav' | sha256sum -c
+          echo '5f6c1f7d5bdb25eb62bca90d85cdf3c2f6473fa986832bbb9e5b0311a1d332c5  robot/output/timeline.json' | sha256sum -c
+      - name: Assemble independent three-character layout and validate both cameras
+        run: |
+          blender -b human/story30-gesture-candidate.blend --python-exit-code 1 --python scripts/robot_trio_layout.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["layout_gate_pass"] and r["sample_count"]==287 and r["human_snapshot_count"]==16 and r["robot_mesh_count"]==27 and r["static_human_geometry_verified"] and r["min_horizontal_gap"]>.1*r["human_height"] and min(r["min_wide_margin"],r["min_solo_margin"])>.035 and len(r["renders"])==6 and len(r["reload_checks"])>=12 and not r["full_collision_verified"]'
+          echo '449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333  human/story30-gesture-candidate.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robot-trio-layout-diagnostic
+          path: output/
+          if-no-files-found: warn
