@@ -1,0 +1,43 @@
+name: Original robot trio sampled collision and support
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/robot-trio-collision.yml'
+      - 'scripts/robot_trio_collision.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: robot-trio-collision-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  collision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/robot_trio_collision.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable trio layout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16743384791/zip" -o layout.zip
+          echo '3b354c7f739742a25abbc72f3baf3ed1e5b80a7aeab1a9dbea950cbfa7f58f41  layout.zip' | sha256sum -c
+          unzip -tq layout.zip
+          unzip -q layout.zip -d layout
+          echo 'b49c0b72203651b25db138cf0370e06fa36e25fed02a4d5363ba74f1f62d8d97  layout/trio-layout-candidate.blend' | sha256sum -c
+      - name: Align static human support and test sampled BVH surface contacts
+        run: |
+          blender -b layout/trio-layout-candidate.blend --python-exit-code 1 --python scripts/robot_trio_collision.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sampled_cross_surface_gate_pass"] and r["sampled_robot_nonattachment_gate_pass"] and r["sample_count"]==287 and r["cross_pair_checks"]==133168 and r["environment_pair_checks"]==287*82 and r["robot_nonattachment_pair_checks"]+r["attachment_pair_checks"]==287*300 and r["nonattachment_failure_samples"]==0 and len(r["renders"])==4 and len(r["reload_checks"])==12 and not r["full_collision_verified"]'
+          echo 'b49c0b72203651b25db138cf0370e06fa36e25fed02a4d5363ba74f1f62d8d97  layout/trio-layout-candidate.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robot-trio-collision-diagnostic
+          path: output/
+          if-no-files-found: warn
