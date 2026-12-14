@@ -97,20 +97,32 @@ for tick in range(2,289):
     assert n==expected,(tick,n,expected)
     if n:original_hits[tick]=n
 assert len(original_hits)==24 and max(original_hits.values())==28
-# Existing linear integer keyframes are replaced on Y only; never insert fractional keys.
-angles={f:before_angles[2*f] for f in range(1,145)}
-assert min(angles.values())>0 and abs(angles[1]-angles[144])<1e-6
-peak=math.degrees(max(angles.values()))
-assert 18<peak<70
-def set_cap(deg):
-    cap=math.radians(deg)
-    for f,a in angles.items():
-        elbow.rotation_euler.y=min(a,cap)
-        assert elbow.keyframe_insert(data_path="rotation_euler",index=1,frame=f)
-    bpy.context.view_layer.update()
+# Keep the original action intact. A local rotation limit operates after
+# interpolation, rather than rewriting keys and changing the half-frame curve.
+assert all(0<angle<math.pi/2 for angle in before_angles.values())
+peak=math.degrees(max(before_angles.values()))
+assert 18<peak<70 and abs(before_angles[2]-before_angles[288])<1e-6
+action=elbow.animation_data.action
+slot=elbow.animation_data.action_slot
+curves=[fc for layer in action.layers for strip in layer.strips
+        if strip.type=="KEYFRAME" for bag in strip.channelbags if bag.slot_handle==slot.handle
+        for fc in bag.fcurves]
+assert len([fc for fc in curves if fc.data_path=="rotation_euler" and fc.array_index==1])==1
+def curve_signature():
+    return hashlib.sha256(repr([(fc.data_path,fc.array_index,fc.extrapolation,
+        [(tuple(k.co),tuple(k.handle_left),tuple(k.handle_right),k.interpolation,k.handle_left_type,k.handle_right_type)
+         for k in fc.keyframe_points]) for fc in curves]).encode()).hexdigest()
+curve_hash=curve_signature()
+# Previous retry established 55 degrees with key edits, but failed interpolation
+# protection. Independently search again using a non-destructive constraint.
+limit=elbow.constraints.new("LIMIT_ROTATION")
+limit.name="Pip.LeftElbow.SampledClearanceLimit"
+limit.owner_space="LOCAL";limit.use_limit_x=False;limit.use_limit_z=False
+limit.use_limit_y=True;limit.min_y=0.;limit.use_transform_limit=False
 trials=[];selected=None
-for cap in range(math.ceil(peak)-1,17,-1):
-    set_cap(cap)
+for cap in range(55,17,-1):
+    limit.max_y=math.radians(cap)
+    bpy.context.view_layer.update()
     count=0;maximum=0
     for tick in range(2,289):
         at(tick);n,_=hits(geometry(upper),geometry(fore))
@@ -120,28 +132,39 @@ for cap in range(math.ceil(peak)-1,17,-1):
         selected=cap;break
 report["elbow_repair"]={"original_peak_degrees":peak,"original_failure_samples":len(original_hits),
                          "original_overlap_peak":28,"trials":trials,"selected_cap_degrees":selected,
-                         "method":"Only existing integer Y rotation keys capped; identical original attachment allowlist."}
+                         "source_action_curve_sha256":curve_hash,
+                         "method":"Independent LOCAL Y rotation limit after interpolation; original action and attachment allowlist unchanged."}
 save()
 assert selected is not None,"no feasible left elbow cap; no candidate"
 assert peak-selected<35,(peak,selected)
-protected_drift=0.;max_angle_change=0.;changed_ticks=[];hand_positions=[]
+assert curve_signature()==curve_hash
+def evaluated_elbow_angle():
+    dg=bpy.context.evaluated_depsgraph_get()
+    ev=elbow.evaluated_get(dg)
+    parent=elbow.parent.evaluated_get(dg)
+    local=elbow.matrix_parent_inverse.inverted() @ parent.matrix_world.inverted() @ ev.matrix_world
+    return local.to_quaternion().to_euler("XYZ").y
+protected_drift=0.;max_angle_change=0.;changed_ticks=[];hand_positions=[];raw_curve_drift=0.
 for tick in range(2,289):
     at(tick);m=matrices()
+    raw=float(elbow.rotation_euler.y)
+    raw_curve_drift=max(raw_curve_drift,abs(raw-before_angles[tick]))
+    assert raw==before_angles[tick],(tick,raw,before_angles[tick])
     drift=max(float(np.abs(m[n]-before_matrices[tick][n]).max()) for n in m if n not in affected)
     protected_drift=max(protected_drift,drift)
-    a=float(elbow.rotation_euler.y)
-    lo=tick//2;hi=min(144,lo+1)
-    expected=(min(angles[lo],math.radians(selected))+min(angles[hi],math.radians(selected)))/2 if tick%2 else min(angles[lo],math.radians(selected))
+    a=evaluated_elbow_angle()
+    expected=min(before_angles[tick],math.radians(selected))
     assert abs(a-expected)<1e-6,(tick,a,expected)
-    delta=abs(a-before_angles[tick]);max_angle_change=max(max_angle_change,delta)
+    delta=abs(expected-before_angles[tick]);max_angle_change=max(max_angle_change,delta)
     if delta>1e-6:changed_ticks.append(tick/2)
     else:assert max(float(np.abs(m[n]-before_matrices[tick][n]).max()) for n in affected)<1e-6
     hand_positions.append(m["Robot.Hand.L"][:3,3])
-assert protected_drift==0
+assert protected_drift==0 and raw_curve_drift==0 and curve_signature()==curve_hash
 assert changed_ticks and changed_ticks[0]>1 and changed_ticks[-1]<144
 hand_travel=max(float(np.linalg.norm(x-hand_positions[0])) for x in hand_positions)
 assert .1*H<hand_travel< H
 report["elbow_repair"].update({"protected_matrix_drift":protected_drift,
+    "raw_curve_drift":raw_curve_drift,"action_curve_unchanged":True,
     "max_angle_change_degrees":math.degrees(max_angle_change),"changed_samples":changed_ticks,
     "affected_meshes":sorted(affected),"hand_travel":hand_travel,"repair_pass":True})
 save()
