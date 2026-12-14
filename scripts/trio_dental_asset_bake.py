@@ -354,6 +354,8 @@ for r in roles:
         k.value=0
     assert ob.data.shape_keys.use_relative and len(ob.data.shape_keys.key_blocks)==len(poses[r])
     old.hide_render=True;old.hide_set(True)
+    report["roles"][r].pop("full_trial",None)
+    report["roles"][r]["source_array_full_trial"]=asset["roles"][r]["full_trial"]
     report["roles"][r].update({"mesh_name":ob.name,"unique_float32_poses":len(poses[r]),"pose_keys":len(poses[r])-1,"parts":34,"vertices":len(mesh.vertices),"triangles":len(mesh.polygons)})
 update(2)
 def split_parts(p,r):
