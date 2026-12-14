@@ -1,0 +1,144 @@
+name: MPFB integrated interior dialogue preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/mpfb-interior-preview.yml'
+      - 'scripts/mpfb_interior_preflight.py'
+      - 'scripts/mpfb_interior_shard.py'
+      - 'scripts/mpfb_multicam_verify.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: mpfb-interior-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_interior_preflight.py scripts/mpfb_interior_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify integrated interior scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16704811007/zip -o candidate.zip
+          echo 'c15445c9c25c3d285c3010471a92ab9432e60ce8bc259741c4a495d0448bd3a9  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          echo '28d6751280e1bd4316fb5872e5d1456bece6c8e97d7b8718109e5fca3161e5ee  previous/interior-candidate.blend' | sha256sum -c
+      - name: Verify pinned hand and coverage reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_report() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            mkdir -p "$3"
+            unzip -p "$3.zip" report.json > "$3/report.json"
+          }
+          fetch_report 16697709351 8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6 coverage
+          fetch_report 16702461834 1421dfc12cefffb3cb15104c0cc436d11233efa8cf4992b3ffd85b0020880394 hands
+          fetch_report 16701640702 42e234b89d9e31ab6851deb9c58af0e417070a35d773fb76d4453c42b5219dad outer
+      - run: blender -b previous/interior-candidate.blend --python-exit-code 1 --python scripts/mpfb_interior_preflight.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interior-preflight
+          path: preflight/
+          if-no-files-found: error
+  render:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 47}
+          - {id: shard1, start: 48, end: 93}
+          - {id: shard2, start: 94, end: 139}
+          - {id: shard3, start: 140, end: 185}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/mpfb_interior_shard.py scripts/mpfb_preview_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify integrated interior scene
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16704811007/zip -o candidate.zip
+          echo 'c15445c9c25c3d285c3010471a92ab9432e60ce8bc259741c4a495d0448bd3a9  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d previous
+          echo '28d6751280e1bd4316fb5872e5d1456bece6c8e97d7b8718109e5fca3161e5ee  previous/interior-candidate.blend' | sha256sum -c
+      - name: Verify pinned camera coverage report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_report() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            mkdir -p "$3"
+            unzip -p "$3.zip" report.json > "$3/report.json"
+          }
+          fetch_report 16697709351 8fdce4c24140538b79ea9cf646c506608a18bb8ba3c408cf7753763fa58880b6 coverage
+      - name: Verify scene and render exact shard
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: |
+          blender -b previous/interior-candidate.blend --python-exit-code 1 --python scripts/mpfb_interior_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          repository: trade3403/english-video
+          name: mpfb-dual
+          run-id: 49055455321
+          github-token: ${{ secrets.HISTORICAL_ARTIFACT_READ_TOKEN || github.token }}
+          path: previous
+      - run: python3 scripts/mpfb_preview_assemble.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: interior-preflight
+          path: output/preflight
+      - run: |
+          python3 -c 'import json; p=json.load(open("output/preflight/report.json")); assert p["diagnostic_pass"] and len(p["samples"])==369 and p["digit_checks"]==1476 and p["closeup_checks"]==113 and p["wall_checks"]==185'
+          python3 scripts/mpfb_multicam_verify.py
+          sha256sum output/dialogue.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpfb-interior-preview
+          path: |
+            output/dialogue.mp4
+            output/dialogue.srt
+            output/report.json
+            output/frame-expressions.json
+            output/camera-report.json
+            output/preflight/report.json
+          if-no-files-found: error
