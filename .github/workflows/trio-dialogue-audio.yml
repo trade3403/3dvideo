@@ -1,0 +1,72 @@
+name: Original trio dialogue chapter audio
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-dialogue-audio.yml'
+      - 'scripts/trio_dialogue_audio.py'
+      - 'stories/small_steps_trio_030.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-dialogue-audio-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m py_compile scripts/trio_dialogue_audio.py
+          python scripts/trio_dialogue_audio.py --self-test
+      - name: Verify frozen preview provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16755442852 e86e1b33b892b5dc618a1e0db7ba99c543064144375f68ff04f0b48270d93137 robot
+          fetch 16735533831 dde8437acfa7c6e240f6f795412b9cb874fec897c6c78bc61fcb54e823aac962 humans
+          echo '8d2e3a397b04f0dcab55e5eb503f8a558c9d2970c74d934346edea8323fce55f  robot/trio-preview.mp4' | sha256sum -c
+          echo '6b5b7d961c437b9832e53c5f90c03f9801f1f536cecf69d9855663a25c4b1aea  humans/dialogue.mp4' | sha256sum -c
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg libsndfile1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface/hub
+          key: story30-speech-v1-${{ runner.os }}-${{ runner.arch }}-py311-kokoro094
+      - name: Restore validated CPU voice stack
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install kokoro==0.9.4 soundfile numpy scipy matplotlib
+      - name: Fetch pinned upstream facial animation tools
+        run: |
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          test "$(git -C animator rev-parse HEAD)" = 16919e10713107df981f8a45c5ac850de41ebab4
+          mkdir -p output
+          cp animator/LICENSE output/animator-LICENSE.txt
+          python -m pip freeze > output/dependencies.txt
+      - name: Compile exact three-role speech and director schedule
+        run: |
+          python scripts/trio_dialogue_audio.py --story stories/small_steps_trio_030.json --animator animator
+          python -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frames"]==720 and r["duration_seconds"]==30 and r["audio_samples"]==720000 and r["role_counts"]=={"Alex":2,"Emma":2,"Pip":2} and r["shot_count"]==13 and r["human_curve_files"]==4 and r["robot_open_frames"]>0 and r["robot_wrong_speaker_open_frames"]==0 and r["exact_pcm_verified"] and not r["scene_retargeted"]'
+          ffmpeg -v error -xerror -i output/dialogue.wav -f null -
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-dialogue-audio
+          path: output/
+          if-no-files-found: warn
