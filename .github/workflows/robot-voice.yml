@@ -1,0 +1,67 @@
+name: Original robot English voice and display
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/robot-voice.yml'
+      - 'scripts/robot_voice.py'
+      - 'scripts/robot_voice_rig.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: robot-voice-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m py_compile scripts/robot_voice.py scripts/robot_voice_rig.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable mechanical candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16739003009/zip" -o mechanical.zip
+          echo '454095fa74d774a00359ed0ef8cb864c1302e21d41fc419720d96a039a78dd24  mechanical.zip' | sha256sum -c
+          unzip -tq mechanical.zip
+          unzip -q mechanical.zip -d mechanical
+          echo '7d6c98e9726b60df83d6943843713a6263bc7e55836bac95cb0d5430d2a098e9  mechanical/robot-mechanical-candidate.blend' | sha256sum -c
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg libsndfile1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface/hub
+          key: story30-speech-v1-${{ runner.os }}-${{ runner.arch }}-py311-kokoro094
+      - name: Restore validated CPU voice stack
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install kokoro==0.9.4 soundfile numpy scipy matplotlib
+      - name: Synthesize original robot speech
+        run: |
+          python scripts/robot_voice.py
+          ffmpeg -v error -xerror -i output/dialogue.wav -f null -
+          mv output speech
+          python -m pip freeze > speech/dependencies.txt
+      - name: Bind screen states and verify original rigid animation
+        run: |
+          blender -b mechanical/robot-mechanical-candidate.blend --python-exit-code 1 --python scripts/robot_voice_rig.py
+          python -c 'import json; a=json.load(open("speech/audio-report.json")); r=json.load(open("output/report.json")); assert a["diagnostic_pass"] and a["audio_samples"]==144000 and len(a["lines"])==2 and r["diagnostic_pass"] and r["sample_count"]==287 and r["reload_checks"]==287 and r["max_mechanical_matrix_drift"]==0 and r["mesh_count"]==27 and r["silent_open_frames"]==0 and len(r["renders"])==4 and r["audio_sha256"]==a["audio_sha256"]'
+          cp speech/*.wav speech/*.json speech/dialogue.srt speech/dependencies.txt output/
+          echo '7d6c98e9726b60df83d6943843713a6263bc7e55836bac95cb0d5430d2a098e9  mechanical/robot-mechanical-candidate.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robot-voice-diagnostic
+          path: |
+            output/
+            speech/
+          if-no-files-found: warn
