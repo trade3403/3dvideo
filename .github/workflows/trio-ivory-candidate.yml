@@ -1,0 +1,55 @@
+name: Trio ivory enamel material candidate
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-ivory-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-ivory-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_ivory_candidate.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen scene and actual enamel review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16813039159 27b9775121d11b3611730ec85e178e67a3780ccacfb4b261eb2c48d1a1aacd4d bake
+          fetch 16814202494 5ec28e3f6439cf7dcc4fbc1e49fbf5da2d2917c203e1dc9aee598c4deae49966 visual
+          fetch 16813939978 b2af3a6ebc7e61bac6b2953cfa0933797ff66287c30ed23bede0a94f7cfefdcb placement
+          echo '76418c78c30971a6d62dff4f9ad6e979a4a4faf6b0483f9a2ab900984fa328a3  visual/report.json' | sha256sum -c
+          echo '54daac85916229f536ca8a03c694f3b5da0f6b92cf2614b0e9ba5437e121202c  placement/report.json' | sha256sum -c
+          fetch 16819063146 44161ac4a4571e9f88b833378530d91bcbdf994d242b7f404f9e0077916a00f3 material
+          echo '56fcaac5fbde77cc808190a41c3b84ed31e17b3fe02ff2949b91c0064e5a838b  material/report.json' | sha256sum -c
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo '4d26d51388038ad8c0760a9b26faefa003b2cc0f6cef73e287e5c41fd6f3fddc  bake/trio-independent-dental-diagnostic.blend' | sha256sum -c
+          echo '9003b2694f79548ec988d0b1773c8f5fc8a4555c40224c5a5579b1707025e85b  bake/report.json' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+      - name: Save ivory candidate and verify every sampled scene state after reload
+        run: |
+          blender -b bake/trio-independent-dental-diagnostic.blend --python-exit-code 1 --python scripts/trio_ivory_candidate.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["candidate_saved"] and r["selected_material"]=="ivory" and r["sample_count"]==r["reload_checks"]==r["exact_geometry_state_matches"]==r["exact_reloaded_state_matches"]==len(r["samples"])==1439; assert r["image_count"]==len(r["cases"])==len(list(Path("output").glob("*.png")))==5 and r["reference_render_checks"]==2 and sum("reference_comparison" in x for x in r["cases"])==2; assert r["inherited_sampled_geometry_pass"] and r["inherited_raw_oral_zero_pass"] and not any(r[k] for k in ("ready_for_render","visual_acceptance","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived")); p=Path("output/trio-ivory-dental-diagnostic.blend"); assert p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest()==r["blend_sha256"]; assert all(hashlib.sha256((Path("output")/x["image"]["file"]).read_bytes()).hexdigest()==x["image"]["sha256"] and (Path("output")/x["image"]["file"]).stat().st_size==x["image"]["bytes"] for x in r["cases"])'
+          echo '4d26d51388038ad8c0760a9b26faefa003b2cc0f6cef73e287e5c41fd6f3fddc  bake/trio-independent-dental-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-ivory-candidate
+          path: output/
+          if-no-files-found: warn
