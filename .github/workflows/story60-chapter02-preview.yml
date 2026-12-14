@@ -1,0 +1,101 @@
+name: One-minute story chapter 02 preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-chapter02-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-chapter02-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {id: shard0, start: 1, end: 90}
+          - {id: shard1, start: 91, end: 180}
+          - {id: shard2, start: 181, end: 270}
+          - {id: shard3, start: 271, end: 360}
+          - {id: shard4, start: 361, end: 450}
+          - {id: shard5, start: 451, end: 540}
+          - {id: shard6, start: 541, end: 630}
+          - {id: shard7, start: 631, end: 720}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_shard.py scripts/story30_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Fetch immutable preflight, scene and timeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16729544465 c4db09b5f99d75fd22e464cf5fd25a12608a7e872e5b4638d2af5c3c0b1c2b3e gate
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          mv chapters/output/chapter02 story
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+          fetch 16728863324 3963bebb924650200c671853870e8e549145ec8dd1601a42652de3fc69add0e8 previous
+          echo 'addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1  previous/story30-gesture-candidate.blend' | sha256sum -c
+      - name: Render exact shard
+        env:
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
+          SHARD: ${{ matrix.id }}
+        run: blender -b previous/story30-gesture-candidate.blend --python-exit-code 1 --python scripts/story30_shard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.id }}
+          path: frames/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/story30_assemble.py
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: inputs
+      - name: Fetch immutable preflight and original audio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16729544465 c4db09b5f99d75fd22e464cf5fd25a12608a7e872e5b4638d2af5c3c0b1c2b3e gate
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          mv chapters/output/chapter02 story
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+      - run: python3 scripts/story30_assemble.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story60-chapter02-preview
+          path: output/
+          if-no-files-found: error
+          overwrite: true
