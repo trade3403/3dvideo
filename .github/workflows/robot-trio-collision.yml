@@ -29,11 +29,15 @@ jobs:
           echo '3b354c7f739742a25abbc72f3baf3ed1e5b80a7aeab1a9dbea950cbfa7f58f41  layout.zip' | sha256sum -c
           unzip -tq layout.zip
           unzip -q layout.zip -d layout
+          curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16748601107/zip" -o failed.zip
+          echo '6a44ec28dd2716edf951db483e35562e0bc792b9a36fbcf5db7281b988da81fd  failed.zip' | sha256sum -c
+          unzip -tq failed.zip
+          unzip -q failed.zip -d failed
           echo 'b49c0b72203651b25db138cf0370e06fa36e25fed02a4d5363ba74f1f62d8d97  layout/trio-layout-candidate.blend' | sha256sum -c
       - name: Align static human support and test sampled BVH surface contacts
         run: |
           blender -b layout/trio-layout-candidate.blend --python-exit-code 1 --python scripts/robot_trio_collision.py
-          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sampled_cross_surface_gate_pass"] and r["sampled_robot_nonattachment_gate_pass"] and r["sample_count"]==287 and r["cross_pair_checks"]==133168 and r["environment_pair_checks"]==287*82 and r["robot_nonattachment_pair_checks"]+r["attachment_pair_checks"]==287*300 and r["nonattachment_failure_samples"]==0 and len(r["renders"])==4 and len(r["reload_checks"])==12 and not r["full_collision_verified"]'
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sampled_cross_surface_gate_pass"] and r["sampled_robot_nonattachment_gate_pass"] and r["sample_count"]==287 and r["cross_pair_checks"]==133168 and r["environment_pair_checks"]==287*82 and r["robot_nonattachment_pair_checks"]+r["attachment_pair_checks"]==287*300 and r["nonattachment_failure_samples"]==0 and r["elbow_repair"]["repair_pass"] and r["elbow_repair"]["protected_matrix_drift"]==0 and len(r["renders"])==4 and len(r["reload_checks"])==12 and not r["full_collision_verified"]'
           echo 'b49c0b72203651b25db138cf0370e06fa36e25fed02a4d5363ba74f1f62d8d97  layout/trio-layout-candidate.blend' | sha256sum -c
       - uses: actions/upload-artifact@v4
         if: always()
