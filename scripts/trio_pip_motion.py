@@ -98,6 +98,8 @@ assert max(abs(a-b) for n in names for a,b in zip(raw[2][n],raw[288][n]))<1e-6
 at(2)
 static={o.name:geo(o) for o in fixture+env}
 static_hash={n:hashlib.sha256(g[0].tobytes()).hexdigest() for n,g in static.items()}
+static_matrices=matrices(fixture+env)
+assert all(not o.animation_data and not o.constraints and not o.modifiers and o.data.shape_keys is None for o in fixture+env)
 floor_top=static["Layout.StudioFloor"][2][2]
 for o in pivots:
     o.animation_data.action=None
@@ -146,8 +148,7 @@ def verify(tick,robot,fixture,env):
     assert len(actual)==25 and [o.name for o in actual if o.name in mouth_names]==["Robot.Mouth."+state]
     assert {o.name for o in s.objects if o.type=="MESH" and not o.hide_render}=={o.name for o in actual+fixture+env}
     assert s.camera.name=="Layout.PipSolo"
-    for o in fixture+env:
-        assert hashlib.sha256(geo(o)[0].tobytes()).hexdigest()==static_hash[o.name]
+    assert matrices(fixture+env)==static_matrices
     key=(signature(m),state)
     if key not in cache:
         rg={o.name:geo(o) for o in actual}
@@ -160,11 +161,16 @@ def verify(tick,robot,fixture,env):
                 if n:unexpected.append([a,b,n])
         cross=sum(hits(g,static[o.name]) for g in rg.values() for o in fixture+env)
         floor_gap=min(float(g[1][2])-floor_top for g in rg.values())
-        margin=1.
+        cam=s.camera;assert cam.data.type=="ORTHO"
+        B=np.array([tuple(cam.matrix_world.to_3x3().col[i].normalized()) for i in range(3)])
+        w=float(cam.data.ortho_scale);margin=1.
         for g in rg.values():
-            for p in g[0]:
-                q=world_to_camera_view(s,s.camera,Vector(p));assert q.z>0
-                margin=min(margin,q.x,q.y,1-q.x,1-q.y)
+            p=g[0];q=(p-np.array(cam.matrix_world.translation))@B.T
+            xy=np.column_stack((.5+q[:,0]/w,.5+q[:,1]/(w*9/16)))
+            ref=world_to_camera_view(s,cam,Vector(p[0]))
+            assert abs(ref.x-xy[0,0])<1e-5 and abs(ref.y-xy[0,1])<1e-5
+            assert (-q[:,2]>cam.data.clip_start).all() and (-q[:,2]<cam.data.clip_end).all()
+            margin=min(margin,float(xy.min()),float(1-xy.max()))
         cache[key]={"unexpected":unexpected,"fixture_environment_overlaps":cross,
             "nonattachment_pairs":nonattached,"attachment_pairs":attached,
             "floor_gap":floor_gap,"solo_margin":margin}
@@ -183,6 +189,8 @@ at(2);blend=out/"trio-pip-motion-fixture.blend";bpy.ops.wm.save_as_mainfile(file
 bpy.ops.wm.open_mainfile(filepath=str(blend));s=bpy.context.scene
 robot,fixture,env=get();limit_check()
 assert all(mesh_hash(o)==local[o.name] for o in robot+fixture+env)
+assert matrices(fixture+env)==static_matrices
+assert all(hashlib.sha256(geo(o)[0].tobytes()).hexdigest()==static_hash[o.name] for o in fixture+env)
 cache.clear()
 for tick in range(2,1441):
     actual=verify(tick,robot,fixture,env)
