@@ -1,0 +1,57 @@
+name: Trio independent dental animation bake diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-dental-asset-bake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-dental-asset-bake-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_dental_asset_bake.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen gesture scene and prior oral reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16773470824 0d9d9dfbde86252782b54c095ddd75285282ec4234723e72c4afe3309e97a98f previous
+          fetch 16774553687 272fb0e4abf871345b0746156c5b05202417dea3ce4d8ce89b62064133fe5eac gap
+          fetch 16801175308 3e478a583eec46fa43ca673df723e0d3cd46bf77e35ca9e7aa7c82f375022612 oral
+          fetch 16807130687 78f428d80ccf8dc8e47d5c3b47b7432e5472ae2cef65dfa6105d00c382474ce2 gesture
+          fetch 16806878091 7457ae2ca3e3ba07ede4f3be397cd30a298798407256a38a67e154005366a648 crown
+          echo 'bc7821560c08ca5a5c65e9196219f3f34c83df52b3c7d0ddcb4f325087c97e57  crown/report.json' | sha256sum -c
+          fetch 16809517815 77d3de24900c8a2d1e0d4012c085242739b5b0d40fd6e74b118057c722907589 asset
+          echo '1937dfb4852fafe19e3ff316bd90daba33d7207405f5bf58dd1039bbd72fccca  asset/report.json' | sha256sum -c
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo '37f2745f742195cff079e32e07ab7c08750eb9ccb5ca7bb5ac31d921dcb62cb0  gap/report.json' | sha256sum -c
+          echo 'b275f5049d8e30f6971e3c57b2aa527b094efd4b617e8dc0bd4eab18652b11ce  oral/report.json' | sha256sum -c
+          echo 'ae2893c63a317e1144fa7baad9a90970496445eda7b28a80d15f73986bcdaf8a  gesture/trio-gesture-diagnostic.blend' | sha256sum -c
+          echo 'fd79cc266812d4f80f1d7b0af6513dffcb1b6a7c6ea3b03ab813018e2bd92965  gesture/report.json' | sha256sum -c
+      - name: Bake selected dental meshes and verify all sampled poses after reload
+        run: |
+          blender -b gesture/trio-gesture-diagnostic.blend --python-exit-code 1 --python scripts/trio_dental_asset_bake.py
+          python3 -c 'import json; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and len(r["samples"])==1439 and r["reload_checks"]==1439 and r["candidate_saved"] and r["array_materialized"] and r["cross_pair_checks"]==667696 and r["max_array_error"]<1e-6 and r["new_asset_sampled_geometry_pass"] and r["raw_oral_zero_pass"] and not r["ready_for_render"] and not r["new_asset_accepted"] and not r["original_rigidity_gate_pass"] and not r["original_zero_overlap_gate_waived"] and Path("output/trio-independent-dental-diagnostic.blend").is_file(); assert all(x["parts"]==34 and x["vertices"]==2064 and x["triangles"]==3992 for x in r["roles"].values())'
+          echo 'ae2893c63a317e1144fa7baad9a90970496445eda7b28a80d15f73986bcdaf8a  gesture/trio-gesture-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-dental-asset-bake
+          path: output/
+          if-no-files-found: warn
