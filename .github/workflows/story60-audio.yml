@@ -1,0 +1,76 @@
+name: One-minute original story audio and director chapters
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-audio.yml'
+      - 'scripts/story60_join_audio.py'
+      - 'stories/begin_again_060_part2.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-audio-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m py_compile scripts/story30_audio.py scripts/story60_join_audio.py
+          python scripts/story30_audio.py --self-test
+      - name: Fetch immutable first chapter and verified video
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16706976195 040a5df702fa2ffd2a21d39fd4cb119d707fbd108f0f4ee4796e10ca88665d42 first
+          fetch 16718241361 64e55751e42bc6a88cc166f57c4d8bf9b73ff8b135eaaf35f31f93671a1602af preview
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg libsndfile1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface/hub
+          key: story30-speech-v1-${{ runner.os }}-${{ runner.arch }}-py311-kokoro094
+      - name: Install previously validated CPU speech dependencies
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install kokoro==0.9.4 soundfile numpy scipy matplotlib
+      - name: Fetch pinned upstream facial animation tools
+        run: |
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          test "$(git -C animator rev-parse HEAD)" = 16919e10713107df981f8a45c5ac850de41ebab4
+          mkdir -p second
+          cp animator/LICENSE second/animator-LICENSE.txt
+          python -m pip freeze > second/dependencies.txt
+      - name: Generate only the new chapter
+        run: |
+          python scripts/story30_audio.py --story stories/begin_again_060_part2.json --animator animator --out second
+          ffmpeg -v error -xerror -i second/dialogue.wav -f null -
+      - name: Join and verify both audio and director chapters
+        run: |
+          python scripts/story60_join_audio.py
+          python -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frames"]==1440 and r["audio_samples"]==1440000 and r["lines"]==12 and r["shots"]==25 and r["first_chapter_pcm_reused"]'
+          ffmpeg -v error -xerror -i output/dialogue.wav -f null -
+          sha256sum output/dialogue.wav output/timeline.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story60-audio-timeline
+          path: |
+            output/
+            second/report.json
+          if-no-files-found: warn
