@@ -1,0 +1,44 @@
+{
+  "id": "small_steps_trio_030",
+  "language": "en",
+  "scene": "trio_studio",
+  "fps": 24,
+  "slot_seconds": 5,
+  "roles": {
+    "Alex": "am_michael",
+    "Emma": "af_heart",
+    "Pip": "am_adam"
+  },
+  "lines": [
+    {
+      "role": "Alex",
+      "text": "I get nervous when I speak English.",
+      "beat": "hesitation"
+    },
+    {
+      "role": "Emma",
+      "text": "Start with one short sentence.",
+      "beat": "encourage"
+    },
+    {
+      "role": "Pip",
+      "text": "Try this: I can learn something new.",
+      "beat": "demonstrate"
+    },
+    {
+      "role": "Alex",
+      "text": "I can learn something new.",
+      "beat": "practice"
+    },
+    {
+      "role": "Emma",
+      "text": "Good. Now say it with confidence.",
+      "beat": "encourage"
+    },
+    {
+      "role": "Pip",
+      "text": "Small steps make a big difference.",
+      "beat": "conclude"
+    }
+  ]
+}
