@@ -31,7 +31,22 @@ assert source["historical_oral_peak_limits"]==limits
 targets={(int(x["frame"]*2),r) for x in source["samples"] for r in roles
          if any(a>b for a,b in zip(x["oral_after"][r],limits[r]))}
 chapter02=timeline["story_id"]=="begin_again_060_part2"
-if chapter02:
+trio=timeline["story_id"]=="small_steps_trio_030"
+if trio:
+    assert source["story_id"]==timeline["story_id"] and source["human_only_diagnostic"]
+    assert source["source_oral_gate_pass"] and not source["source_violation_diagnostic_opt_in"]
+    assert not source["robot_integrated"] and not source["director_timeline_rewritten"]
+    assert source["source_timeline_sha256"]==hashlib.sha256(Path("story/timeline.json").read_bytes()).hexdigest()
+    assert source["source_audio_sha256"]==hashlib.sha256(Path("story/dialogue.wav").read_bytes()).hexdigest()
+    assert source["candidate_blend_sha256"]==hashlib.sha256(Path("previous/story30-rigid-diagnostic.blend").read_bytes()).hexdigest()
+    expected={(79,"Alex"):[0,391,0],(83,"Alex"):[0,395,0],
+              (295,"Emma"):[44,388,0],(303,"Emma"):[40,392,0],
+              (805,"Alex"):[0,391,0],(813,"Alex"):[0,395,0],
+              (1061,"Emma"):[44,388,0],(1069,"Emma"):[40,396,0]}
+    assert targets==set(expected),targets
+    assert all(source["samples"][t-2]["oral_after"][r]==counts for (t,r),counts in expected.items())
+    tooth_targets=set()
+elif chapter02:
     assert targets=={(113,"Alex"),(141,"Alex"),(308,"Emma"),(603,"Alex"),
                      (781,"Emma"),(1021,"Alex"),(1049,"Alex"),(1063,"Alex"),
                      (1101,"Alex"),(1277,"Emma"),(1281,"Emma"),(1297,"Emma")},targets
@@ -44,6 +59,12 @@ tongue_targets=targets-tooth_targets
 assert all(t%2 for t,r in tongue_targets)
 report={"diagnostic_pass":False,"ready_for_render":False,"visual_acceptance":False,
         "phoneme_sync_verified":False,"historical_oral_peak_limits":limits,"corrections":[],"samples":[]}
+if trio:
+    report.update({"story_id":timeline["story_id"],"human_only_diagnostic":True,
+                   "robot_integrated":False,"director_timeline_rewritten":False,
+                   "source_timeline_sha256":source["source_timeline_sha256"],
+                   "source_audio_sha256":source["source_audio_sha256"],
+                   "source_blend_sha256":source["candidate_blend_sha256"]})
 def save():
     (out/"report.json").write_text(json.dumps(report,indent=2))
 save()
@@ -334,5 +355,8 @@ for tick in sorted({2,1440}|{t+i for t,r in targets for i in (-1,0,1)}):
     reload.append(tick/2)
 report["reload_checks"]=reload
 report["limitations"]="Sparse bounded 0.002 scene unit tongue translations/scaling and optional single integer whole rigid-tooth translation. Non-target sampled geometry and contacts protected; not an anatomical oral controller, continuous collision or phoneme/visual acceptance. Frozen body remains; no complete render permission."
+if trio:
+    report["candidate_blend_sha256"]=hashlib.sha256((out/"story30-clearance-candidate.blend").read_bytes()).hexdigest()
+    report["limitations"]+=" Human-only trio candidate: eight measured half-frame tongue corrections only; no signed gap or inter-tooth collision clearance, no Pip or final trio cameras."
 report["diagnostic_pass"]=True;save()
 print("STORY_TONGUE_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
