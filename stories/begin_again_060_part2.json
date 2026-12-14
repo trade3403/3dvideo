@@ -1,0 +1,44 @@
+{
+  "id": "begin_again_060_part2",
+  "title": "One Small Step — continued",
+  "fps": 24,
+  "duration_seconds": 30,
+  "scene": "interior",
+  "language": "en",
+  "roles": {
+    "Alex": "am_michael",
+    "Emma": "af_heart"
+  },
+  "lines": [
+    {
+      "role": "Alex",
+      "text": "I could call Sam and say I am sorry.",
+      "beat": "concrete_action"
+    },
+    {
+      "role": "Emma",
+      "text": "That sounds like a good place to start.",
+      "beat": "affirmation"
+    },
+    {
+      "role": "Alex",
+      "text": "What if he does not want to talk?",
+      "beat": "uncertainty"
+    },
+    {
+      "role": "Emma",
+      "text": "You can listen and give him some time.",
+      "beat": "patience"
+    },
+    {
+      "role": "Alex",
+      "text": "I cannot change yesterday, but I can try today.",
+      "beat": "acceptance"
+    },
+    {
+      "role": "Emma",
+      "text": "Yes. Let that be enough for now.",
+      "beat": "resolution"
+    }
+  ]
+}
