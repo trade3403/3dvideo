@@ -1,0 +1,43 @@
+name: 30-second story-driven outer forearm accents
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story30-gesture.yml'
+      - 'scripts/story30_gesture.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_gesture.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify pinned clearance candidate and original story timeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16710204156 11a156484322c30e77e4e59488de8be67a1fbb6c1a4dd347e1b6f686b019ef74 previous
+          fetch 16706976195 040a5df702fa2ffd2a21d39fd4cb119d707fbd108f0f4ee4796e10ca88665d42 story
+          echo '0af7c4ccf6fcdab80b3ca76a84cc8a299b0199865f7572db37028f9e99b44401  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo 'd7d3151b5f0b03b5bc114963af5b9742541abc23354843e532c34a8670f1855f  story/dialogue.wav' | sha256sum -c
+      - run: |
+          blender -b previous/story30-clearance-candidate.blend --python-exit-code 1 --python scripts/story30_gesture.py
+          test -s output/story30-gesture-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and r["own_contact_gate_pass"] and r["closeup_checks"]==424 and len(r["renders"])==6 and len(r["reload_checks"])==16 and not r["ready_for_render"]'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story30-gesture-diagnostic
+          path: output/
+          if-no-files-found: warn
