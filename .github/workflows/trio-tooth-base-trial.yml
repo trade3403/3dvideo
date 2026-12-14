@@ -1,0 +1,50 @@
+name: Trio coupled tooth row and base clearance trial
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-tooth-base-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-tooth-base-trial-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_tooth_base_trial.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable human candidate, prior trials and dialogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16773470824 0d9d9dfbde86252782b54c095ddd75285282ec4234723e72c4afe3309e97a98f previous
+          fetch 16774553687 272fb0e4abf871345b0746156c5b05202417dea3ce4d8ce89b62064133fe5eac gap
+          fetch 16775224938 638b28d68ca95160b87fe3ff9f4d75e5dbd80053aa7c499af10109161bb5a5a1 trial
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo '37f2745f742195cff079e32e07ab7c08750eb9ccb5ca7bb5ac31d921dcb62cb0  gap/report.json' | sha256sum -c
+          echo '34a65662f4e3d90f4338dc65517350ad7a98d66344a4738bb464fc18e937f4ee  trial/report.json' | sha256sum -c
+      - name: Evaluate coupled row and base displacement without changing assets
+        run: |
+          blender -b previous/story30-clearance-candidate.blend --python-exit-code 1 --python scripts/trio_tooth_base_trial.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["samples"]==1439 and not r["candidate_saved"] and not r["ready_for_render"] and not r["original_zero_overlap_gate_waived"] and all(len(x["trials"])==18 and all(t["samples"]==1439 for t in x["trials"]) and all(t["samples"]==1439 for t in x["oral_trials"].values()) for x in r["roles"].values())'
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-tooth-base-trial
+          path: output/report.json
+          if-no-files-found: warn
