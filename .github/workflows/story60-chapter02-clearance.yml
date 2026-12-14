@@ -39,7 +39,7 @@ jobs:
         run: |
           blender -b previous/story30-rigid-diagnostic.blend --python-exit-code 1 --python scripts/story30_clearance.py
           test -s output/story30-clearance-candidate.blend
-          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and len(r["corrections"])==12 and sum(x["kind"]=="tongue" for x in r["corrections"])==11 and sum(x["kind"]=="rigid_teeth_translation" for x in r["corrections"])==1 and all(x["selected"] for x in r["corrections"]) and r["max_unchanged_tooth_drift"]<1e-6 and max(r["rigid_edge_error"].values())<.005 and not r["ready_for_render"]'
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and len(r["corrections"])==12 and sum(x["kind"]=="tongue" for x in r["corrections"])==11 and sum(x["kind"]=="rigid_teeth_translation" for x in r["corrections"])==1 and all(x["selected"] for x in r["corrections"]) and all(x.get("method")=="independent_parent_translation" and x.get("carrier") and len(x.get("isolation_probe_ticks",[]))==11 for x in r["corrections"] if x["kind"]=="rigid_teeth_translation") and r["max_unchanged_tooth_drift"]<1e-6 and max(r["rigid_edge_error"].values())<.005 and not r["ready_for_render"]'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
