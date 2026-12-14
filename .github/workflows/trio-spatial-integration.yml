@@ -1,0 +1,52 @@
+name: Trio independent spatial integration diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-spatial-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-spatial-integration-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_spatial_integration.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen human and Pip inputs and oral decision reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16773470824 0d9d9dfbde86252782b54c095ddd75285282ec4234723e72c4afe3309e97a98f human
+          fetch 16784917447 70b215163b882812b24c60a44d7bfcc5872d40f1eb36686368228194c3b6ce2e pip
+          fetch 16774553687 272fb0e4abf871345b0746156c5b05202417dea3ce4d8ce89b62064133fe5eac gap
+          fetch 16801175308 3e478a583eec46fa43ca673df723e0d3cd46bf77e35ca9e7aa7c82f375022612 oral
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  human/story30-clearance-candidate.blend' | sha256sum -c
+          echo 'eb61c60e0e31f6294dfc82099bb33dbb6ad7d979828d12f7ba51ab4ccc6ddbee  pip/trio-pip-motion-fixture.blend' | sha256sum -c
+          echo 'b275f5049d8e30f6971e3c57b2aa527b094efd4b617e8dc0bd4eab18652b11ce  oral/report.json' | sha256sum -c
+      - name: Independent three-character layout collision and camera diagnostic
+        run: |
+          blender -b human/story30-clearance-candidate.blend --python-exit-code 1 --python scripts/trio_spatial_integration.py
+          python3 -c 'import json; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and len(r["samples"])==1439 and r["cross_pair_checks"]==1439*464 and not r["ready_for_render"] and not r["human_inter_island_gate_pass"] and not r["oral_gate_waived"] and not r["split_asset_used"]; assert r["candidate_saved"]==all(r[k] for k in ("cross_actor_gate_pass","robot_nonattachment_gate_pass","environment_gate_pass","camera_gate_pass"))==Path("output/trio-spatial-diagnostic.blend").exists()'
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  human/story30-clearance-candidate.blend' | sha256sum -c
+          echo 'eb61c60e0e31f6294dfc82099bb33dbb6ad7d979828d12f7ba51ab4ccc6ddbee  pip/trio-pip-motion-fixture.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-spatial-diagnostic
+          path: output/
+          if-no-files-found: warn
