@@ -130,8 +130,33 @@ save()
 def edge_error(r,p):
     e=edges[r];l=np.linalg.norm(p[e[:,0]]-p[e[:,1]],axis=1)
     return float(np.abs(l[valid[r]]/lengths[r][valid[r]]-1).max())
+# Match the explicit human-only camera mapping of story30_face, without
+# mutating the source director timeline or weakening older story gates.
+trio=timeline.get("story_id")=="small_steps_trio_030"
+if trio:
+    assert source["story_id"]==timeline["story_id"] and source["human_only_diagnostic"]
+    assert not source["robot_integrated"] and not source["director_timeline_rewritten"]
+    assert not allow_source_violation and source["oral_gate_pass"]
+    assert source["source_timeline_sha256"]==hashlib.sha256(Path("story/timeline.json").read_bytes()).hexdigest()
+    assert source["source_audio_sha256"]==hashlib.sha256(Path("story/dialogue.wav").read_bytes()).hexdigest()
+    assert source["candidate_blend_sha256"]==hashlib.sha256(Path("previous/story30-face-diagnostic.blend").read_bytes()).hexdigest()
+    assert [x["role"] for x in timeline["lines"]]==["Alex","Emma","Pip"]*2
+    assert [x["speaker"] for x in timeline["cues"]]==[x["speaker"] for x in source["frames"]]
+    director={"wide":"Layout.TrioWide","Alex":"Layout.AlexSolo","Emma":"Layout.EmmaSolo","Pip":"Layout.PipSolo"}
+    human_camera={"wide":"Camera.001","Pip":"Camera.001","Alex":"Dialogue_CU_Alex","Emma":"Dialogue_CU_Emma"}
+    assert all(x["camera"]==director[x["view"]] for x in timeline["shots"])
+    assert source["closeup_checks"]==211==sum(x["end"]-x["start"]+1 for x in timeline["shots"] if x["view"] in roles)
+    report.update({"story_id":timeline["story_id"],"human_only_diagnostic":True,
+                   "robot_integrated":False,"director_timeline_rewritten":False,
+                   "source_timeline_sha256":source["source_timeline_sha256"],
+                   "source_audio_sha256":source["source_audio_sha256"],
+                   "source_blend_sha256":source["candidate_blend_sha256"]})
 def view_at(f):
-    return next(x["camera"] for x in timeline["shots"] if x["start"]<=f<=x["end"])
+    shot=next(x for x in timeline["shots"] if x["start"]<=f<=x["end"])
+    return human_camera[shot["view"]] if trio else shot["camera"]
+if trio:
+    assert all(view_at(x["frame"])==x["camera"] for x in source["frames"])
+save()
 base={};integer={r:{} for r in roles}
 poses={r:{} for r in roles}
 for tick in range(2,1441):
@@ -265,5 +290,8 @@ for tick in (2,3,59,60,295,296,839,840,1439,1440):
         assert edge_error(r,t[0])<.005
     reload_checks.append(tick/2)
 report["reload_checks"]=reload_checks
+if trio:
+    report["candidate_blend_sha256"]=hashlib.sha256((out/"story30-rigid-diagnostic.blend").read_bytes()).hexdigest()
+    report["limitations"]+=" Human-only trio diagnostic: Pip and wide shots use the original human two-shot. No inter-island tooth clearance or signed depth claim; evaluate oral violations before further integration."
 report["diagnostic_pass"]=True;save()
 print("STORY_RIGID_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
