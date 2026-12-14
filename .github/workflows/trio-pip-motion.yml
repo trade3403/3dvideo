@@ -39,7 +39,7 @@ jobs:
         run: |
           blender -b robot/trio-collision-candidate.blend --python-exit-code 1 --python scripts/trio_pip_motion.py
           test -s output/trio-pip-motion-fixture.blend
-          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and r["reload_checks"]==1439 and r["open_frames"]==69 and r["wrong_speaker_open_frames"]==0 and r["max_matrix_drift"]<1e-6 and r["nonattachment_gate_pass"] and r["static_fixture_gate_pass"] and not r["human_dialogue_integrated"] and not r["ready_for_render"] and not r["oral_gate_waived"]'
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and r["reload_checks"]==1439 and r["open_frames"]==69 and r["state_counts"]=={"neutral":609,"open":69,"smile":42} and r["wrong_speaker_open_frames"]==0 and r["max_matrix_drift"]<1e-6 and r["nonattachment_gate_pass"] and r["static_fixture_gate_pass"] and not r["human_dialogue_integrated"] and not r["ready_for_render"] and not r["oral_gate_waived"]'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
