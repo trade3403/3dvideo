@@ -28,9 +28,16 @@ for i,c in enumerate(t["cues"],1):
     idx=next((j for j,l in enumerate(t["lines"]) if l["start"]<=i<=l["end"]),None)
     role=t["lines"][idx]["role"] if idx is not None else None
     expected="open" if role=="Pip" and rms[i-1]>=t["lines"][idx]["rms_threshold"] else "neutral"
-    assert c["frame"]==i and c["line"]==idx and c["speaker"]==role and c["robot_state"]==expected
-    assert abs(c["rms"]-rms[i-1])<1e-10
-assert sum(c["robot_state"]=="open" for c in t["cues"])==69
+    # Match the immutable audio compiler's final silent smile window.
+    if role is None and i>t["lines"][-1]["end"] and i<t["frames"]-3:
+        expected="smile"
+    assert c["frame"]==i and c["line"]==idx and c["speaker"]==role and c["robot_state"]==expected,(i,idx,role,expected,c)
+    assert abs(c["rms"]-rms[i-1])<1e-10,(i,"PCM RMS mismatch")
+state_counts={state:sum(c["robot_state"]==state for c in t["cues"]) for state in ("neutral","open","smile")}
+assert state_counts=={"neutral":609,"open":69,"smile":42}
+assert [c["frame"] for c in t["cues"] if c["robot_state"]=="smile"]==list(range(675,717))
+assert all(c["speaker"] is None for c in t["cues"] if c["robot_state"]=="smile")
+print("TRIO_PIP_AUDIO_VERIFIED",json.dumps(state_counts),flush=True)
 s=bpy.context.scene
 assert (s.frame_start,s.frame_end,s.render.fps,s.render.fps_base)==(1,144,24,1)
 names=["Robot.HeadPivot","Robot.Shoulder.L","Robot.Shoulder.R","Robot.Elbow.L","Robot.Elbow.R"]
@@ -196,7 +203,7 @@ for tick in range(2,1441):
     actual=verify(tick,robot,fixture,env)
     assert actual==report["samples"][tick-2],(tick,"reload mismatch")
 report.update({"diagnostic_pass":True,"sample_count":1439,"reload_checks":1439,"open_frames":69,
- "wrong_speaker_open_frames":0,"max_matrix_drift":max(x["matrix_drift"] for x in report["samples"]),
+ "wrong_speaker_open_frames":0,"state_counts":state_counts,"max_matrix_drift":max(x["matrix_drift"] for x in report["samples"]),
  "nonattachment_gate_pass":True,"static_fixture_gate_pass":True,"blend_sha256":sha(blend),
  "limitations":"Two native-speed 144-frame motion cycles aligned around Pip turns; repeated motion, energy-only mouth states, old static human fixture, fixed Pip camera. Not integrated with moving humans, no final trio cameras, no continuous collision or listening/visual/phoneme acceptance. Human tooth clearance remains unresolved; no render permission."})
 assert sha(prior)==report["source_blend_sha256"] and sha(story/"timeline.json")==report["timeline_sha256"] and sha(story/"dialogue.wav")==report["audio_sha256"]
