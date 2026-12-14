@@ -87,7 +87,7 @@ mesh("Studio.Floor",(0,0,-.075),(200,200,.15),floor,rounding=0,track=False)
 def aim(ob,target):
     ob.rotation_euler=(Vector(target)-ob.location).to_track_quat("-Z","Y").to_euler()
 bpy.ops.object.camera_add(location=(3.4,-7.5,3.15))
-cam=bpy.context.object;cam.name="Robot.StudioCamera";cam.data.type="ORTHO";cam.data.ortho_scale=4.2
+cam=bpy.context.object;cam.name="Robot.StudioCamera";cam.data.type="ORTHO";cam.data.ortho_scale=4.8
 aim(cam,(0,0,1.14));s.camera=cam
 for name,loc,power,size in (("Key",(3,-4,6),650,4),("Fill",(-4,-3,3),350,4),("Rim",(1,3,5),750,3)):
     bpy.ops.object.light_add(type="AREA",location=loc);o=bpy.context.object;o.name="Studio."+name
@@ -113,8 +113,8 @@ try:
     prefs.keyframe_new_interpolation_type="CONSTANT"
     for f in (1,37,73,121,144):
         for i,ob in enumerate(mouths):
-            ob.hide_render=i!=face(f);ob.hide_viewport=i!=face(f)
-            ob.keyframe_insert("hide_render",frame=f);ob.keyframe_insert("hide_viewport",frame=f)
+            ob.hide_render=i!=face(f)
+            ob.keyframe_insert("hide_render",frame=f)
 finally:prefs.keyframe_new_interpolation_type=old
 def mesh_hash(ob):
     # Local vertices and topology must never change across motion/reload.
