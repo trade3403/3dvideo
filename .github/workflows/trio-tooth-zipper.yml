@@ -1,0 +1,54 @@
+name: Trio collision-filtered boundary zipper trial
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-tooth-zipper.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-tooth-zipper-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_tooth_zipper.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable human candidate and structural trial inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16773470824 0d9d9dfbde86252782b54c095ddd75285282ec4234723e72c4afe3309e97a98f previous
+          fetch 16774553687 272fb0e4abf871345b0746156c5b05202417dea3ce4d8ce89b62064133fe5eac gap
+          fetch 16787883759 fdbdaa04d13ce26e017d9057ac703b9f92a363b12b2d249f20dd5b12270d60bf trial
+          fetch 16791122951 d100bd11db0b7beed73efe798e87bf46e6c7dc273a8a9b8785ef6bc4539d337f split
+          echo 'b907b4196874c609937801e32664050a7a6110397769cc31dd05ab15570cb129  split/report.json' | sha256sum -c
+          fetch 16793636803 e2a51d00cfafc49a17e893493efd6e39dea8bf39f89d1c8cf8c3d57e7038aa24 seam
+          echo '2d8f16b415524a071aa03e2cb705530ec2e7577d119f43c0b63a606f3e6242c1  seam/report.json' | sha256sum -c
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo '37f2745f742195cff079e32e07ab7c08750eb9ccb5ca7bb5ac31d921dcb62cb0  gap/report.json' | sha256sum -c
+          echo 'ae9f44feb93a1ee1f25709b7314ef24d99bf6360f1f9e23147c010cdb939fef8  trial/report.json' | sha256sum -c
+      - name: Audit collision-filtered boundary zipper patch
+        run: |
+          blender -b previous/story30-clearance-candidate.blend --python-exit-code 1 --python scripts/trio_tooth_zipper.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["samples"]==1439 and not r["candidate_saved"] and not r["ready_for_render"] and not r["original_zero_overlap_gate_waived"] and not r["oral_regression_performed"] and all(len(x["shells"])==1 and len(x["trials"])==2 and all(t["samples"]==1439 for t in x["trials"]) for x in r["roles"].values())'
+          echo 'dfd12e952ab8c6718aa818d4eb370f228e87193a0044d62446ba0dd9322e42f0  previous/story30-clearance-candidate.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-tooth-zipper
+          path: output/report.json
+          if-no-files-found: warn
