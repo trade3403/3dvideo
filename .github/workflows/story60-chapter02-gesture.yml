@@ -1,0 +1,55 @@
+name: One-minute story chapter 02 gestures and chapter seam
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-chapter02-gesture.yml'
+      - 'scripts/story60_chapter_seam.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-chapter02-gesture-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_gesture.py scripts/story60_chapter_seam.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Fetch immutable clearance, timeline and first chapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16726397196 0d578c29c615c65e419478ee92a689841d9e6b157f17d8316184e36eed298b5b previous
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          fetch 16713717255 d5713d6735daaa579c1839b3d26503e75c82a1498af1cc4ad2d92b0bdc20cce0 chapter01
+          mv chapters/output/chapter02 story
+          echo 'c8a7fe588354634dabcbc230b40e77ad406330e07cf393e8ab157195d48b8fe6  previous/story30-clearance-candidate.blend' | sha256sum -c
+          echo '449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333  chapter01/story30-gesture-candidate.blend' | sha256sum -c
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+      - name: Add bounded forearm accents and verify protected geometry
+        run: |
+          blender -b previous/story30-clearance-candidate.blend --python-exit-code 1 --python scripts/story30_gesture.py
+          test -s output/story30-gesture-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and r["own_contact_gate_pass"] and r["closeup_checks"]==372 and r["evaluated_weight_mask_checks"]==2878 and len(r["renders"])==6 and len(r["reload_checks"])==16 and not r["ready_for_render"]'
+      - name: Verify read-only chapter boundary geometry
+        run: |
+          blender -b output/story30-gesture-candidate.blend --python-exit-code 1 --python scripts/story60_chapter_seam.py
+          python3 -c 'import json; r=json.load(open("output/chapter-seam-report.json")); assert r["diagnostic_pass"] and r["first_global_frame"]==720 and r["second_global_frame"]==721 and r["actor_mesh_count"]==16'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story60-chapter02-gesture-diagnostic
+          path: output/
+          if-no-files-found: warn
