@@ -20,6 +20,17 @@ assert ar["diagnostic_pass"] and timeline["frames"]==720 and timeline["fps"]==24
 assert prior["diagnostic_pass"] and len(prior["depth_checks"])==369
 assert hashlib.sha256((audio/"timeline.json").read_bytes()).hexdigest()==ar["timeline_sha256"]
 roles=("Alex","Emma")
+# Explicit new diagnostic mode; legacy two-role paths keep the original schedule.
+trio=timeline.get("story_id")=="small_steps_trio_030"
+if trio:
+    assert ar["story_id"]==timeline["story_id"] and ar["exact_pcm_verified"]
+    assert timeline["roles"]=={"Alex":"am_michael","Emma":"af_heart","Pip":"am_adam"}
+    assert [x["role"] for x in timeline["lines"]]==["Alex","Emma","Pip"]*2
+    assert ar["human_curve_files"]==4 and ar["robot_wrong_speaker_open_frames"]==0
+    assert len(timeline["cues"])==720 and len(timeline["shots"])==13
+    assert hashlib.sha256((audio/"dialogue.wav").read_bytes()).hexdigest()==ar["audio_sha256"]
+human_lines=[x for x in timeline["lines"] if x["role"] in roles]
+assert len(human_lines)==(4 if trio else 6)
 bodies={r:bpy.data.objects[r] for r in roles}
 rigs={r:next(m.object for m in bodies[r].modifiers if m.type=="ARMATURE") for r in roles}
 head={r:rigs[r].pose.bones["head"] for r in roles}
@@ -116,7 +127,13 @@ for r in roles:
     for j in range(1,4):plan[r][:,j]=old[r][0,j]
 speech=[None]*720
 for line in timeline["lines"]:
-    r=line["role"];face=audio/line["face"]
+    r=line["role"]
+    if trio and r=="Pip":
+        for f in range(line["start"],line["end"]+1):
+            assert speech[f-1] is None;speech[f-1]=r
+        continue
+    assert r in roles
+    face=audio/line["face"]
     assert hashlib.sha256(face.read_bytes()).hexdigest()==line["face_sha256"]
     data=json.loads(face.read_text());assert data["fps"]==60 and data["qa"]["ok"]
     for f in range(line["start"],line["end"]+1):
@@ -126,6 +143,8 @@ for line in timeline["lines"]:
             v=np.array(data["curves"][n],dtype=np.float64)
             assert len(v)==data["frames"] and np.isfinite(v).all()
             plan[r][f-1,j]=np.interp(at,np.arange(len(v)),v)
+if trio:
+    assert speech==[x["speaker"] for x in timeline["cues"]]
 # Restrict to the previously sampled expression range for this first candidate.
 # Count all clipped frames/values so this is not confused with exact source reproduction.
 chosen={};targets={}
@@ -149,10 +168,19 @@ s.frame_start=1;s.frame_end=720;s.render.fps=24;s.render.fps_base=1
 for marker in list(s.timeline_markers):s.timeline_markers.remove(marker)
 expected_cameras={}
 for shot in timeline["shots"]:
-    cam=bpy.data.objects[shot["camera"]]
+    view=shot["view"]
+    camera_name=shot["camera"]
+    if trio:
+        assert view in ("wide","Alex","Emma","Pip")
+        assert camera_name=={"wide":"Layout.TrioWide","Alex":"Layout.AlexSolo","Emma":"Layout.EmmaSolo","Pip":"Layout.PipSolo"}[view]
+        # Human-only diagnostic: Pip and wide shots use the existing human two-shot.
+        # The original trio director timeline is never rewritten.
+        view="dual" if view in ("wide","Pip") else view
+        camera_name={"dual":"Camera.001","Alex":"Dialogue_CU_Alex","Emma":"Dialogue_CU_Emma"}[view]
+    cam=bpy.data.objects[camera_name]
     m=s.timeline_markers.new("Story_"+str(shot["start"]),frame=shot["start"]);m.camera=cam
     for f in range(shot["start"],shot["end"]+1):
-        assert f not in expected_cameras;expected_cameras[f]=(shot["camera"],shot["view"])
+        assert f not in expected_cameras;expected_cameras[f]=(camera_name,view)
 assert sorted(expected_cameras)==list(range(1,721))
 prefs=bpy.context.preferences.edit
 old_interp=prefs.keyframe_new_interpolation_type
@@ -271,13 +299,29 @@ for f in range(1,721):
 assert len(report["frames"])==720
 assert max_curve_error<1e-5 and max_oral_error<1e-5 and max_head_error<1e-5,(max_curve_error,max_oral_error,max_head_error)
 speech_checks=[]
-for line in timeline["lines"]:
+for line in human_lines:
     r=line["role"];other=next(x for x in roles if x!=r)
     rows=report["frames"][line["start"]-1:line["end"]]
     active=max(x["roles"][r]["jaw"] for x in rows)
     passive=max(x["roles"][other]["jaw"] for x in rows)
     assert active>.2 and passive<.1,(r,line["start"],active,passive)
     speech_checks.append({"role":r,"start":line["start"],"active_peak":active,"passive_peak":passive})
+if trio:
+    robot_speech_checks=[]
+    for line in timeline["lines"]:
+        if line["role"]!="Pip":continue
+        rows=report["frames"][line["start"]-1:line["end"]]
+        passive={r:max(x["roles"][r]["jaw"] for x in rows) for r in roles}
+        assert all(v<.1 for v in passive.values()),(line["start"],passive)
+        robot_speech_checks.append({"role":"Pip","start":line["start"],"end":line["end"],"human_jaw_peaks":passive})
+    assert len(robot_speech_checks)==2
+    silent_rows=[x for x in report["frames"] if x["speaker"] is None]
+    silent_peaks={r:max(x["roles"][r]["jaw"] for x in silent_rows) for r in roles}
+    assert all(v<.1 for v in silent_peaks.values())
+    report.update({"story_id":timeline["story_id"],"source_timeline_sha256":ar["timeline_sha256"],
+                   "source_audio_sha256":ar["audio_sha256"],"robot_speech_checks":robot_speech_checks,
+                   "silent_human_jaw_peaks":silent_peaks,"human_only_diagnostic":True,
+                   "robot_integrated":False,"director_timeline_rewritten":False})
 limits={"Alex":[0,389,0],"Emma":[57,387,0]}
 report.update({"curve_error":max_curve_error,"oral_geometry_error":max_oral_error,"head_pose_error":max_head_error,
                "oral_totals":{r:totals[r].tolist() for r in roles},"oral_peaks":{r:peaks[r].tolist() for r in roles},
@@ -289,18 +333,25 @@ report["framing_gate_pass"]=head_failures==0 and intrusions==0
 # Even if diagnostic measurements pass, a new moving jaw/tongue and subframe
 # validation are still required. Never label this a render-ready scene.
 report["limitations"]="Frozen original first-frame body pose; bounded source facial curves and nearest old corrected oral pose, linear shape interpolation between samples, not a reusable jaw rig. Historical oral peak gates reported separately; no half-frame, tooth rigidity at subframes, hand motion, full animation or phoneme acceptance."
+if trio:
+    report["limitations"]+=" Human-only trio dialogue source diagnostic; four human turns, both humans passive during two Pip turns. Pip mesh, final trio cameras, oral half-frame/rigidity gates, gestures and render-ready integration not yet implemented."
 save()
 s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=16;s.cycles.use_denoising=True;s.cycles.seed=19
 s.render.image_settings.file_format="PNG";s.render.image_settings.color_mode="RGB";s.render.use_file_extension=True
 for line in timeline["lines"]:
     r=line["role"]
     start=line["start"]+6;end=line["end"]
-    f=max(range(start,end+1),key=lambda i:report["frames"][i-1]["roles"][r]["jaw"])
+    f=(start+end)//2 if trio and r=="Pip" else max(range(start,end+1),key=lambda i:report["frames"][i-1]["roles"][r]["jaw"])
     update(f*2);assert s.camera.name==expected_cameras[f][0]
     path=out/f"speech-{f:03d}-{r}.png";s.render.filepath=str(path)
     bpy.ops.render.render(write_still=True);assert path.stat().st_size>0
     report["renders"].append({"frame":f,"role":r,"camera":s.camera.name})
 update(2);bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/"story30-face-diagnostic.blend"))
+if trio:
+    report["candidate_blend_sha256"]=hashlib.sha256((out/"story30-face-diagnostic.blend").read_bytes()).hexdigest()
+    for row in report["renders"]:
+        path=out/f'speech-{row["frame"]:03d}-{row["role"]}.png'
+        row["file"]=path.name;row["sha256"]=hashlib.sha256(path.read_bytes()).hexdigest()
 report["diagnostic_pass"]=True;save()
 print("STORY_FACE_RESULT",json.dumps({k:v for k,v in report.items() if k!="frames"}),flush=True)
