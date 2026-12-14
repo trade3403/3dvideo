@@ -72,6 +72,79 @@ for r,objects in humans.items():
     support[r]={"before_floor_gap":low-floor_top,"translation_z":dz,"after_floor_gap":after,"geometry_translation_error":max_error}
 report["support_correction"]=support
 save()
+# Repair only the measured left elbow shell interference. Do not exempt the pair.
+# Compare the exact original layout with the verified failed report before editing.
+failed_path=Path("failed/report.json")
+assert sha(failed_path.parent/"../failed.zip")=="6a44ec28dd2716edf951db483e35562e0bc792b9a36fbcf5db7281b988da81fd"
+failed=json.loads(failed_path.read_text())
+assert failed["sample_count"]==287 and failed["nonattachment_failure_samples"]==24
+assert failed["robot_nonattachment_overlap_peaks"]=={"Robot.Forearm.L | Robot.UpperArm.L":28}
+elbow=bpy.data.objects["Robot.Elbow.L"]
+assert elbow.rotation_mode=="XYZ" and not elbow.constraints and elbow.animation_data and elbow.animation_data.action
+upper=bpy.data.objects["Robot.UpperArm.L"];fore=bpy.data.objects["Robot.Forearm.L"]
+affected={"Robot.ElbowJoint.L","Robot.Forearm.L","Robot.Hand.L"}
+assert {o.name for o in elbow.children_recursive if o.type=="MESH"}==affected
+def matrices():
+    dg=bpy.context.evaluated_depsgraph_get()
+    return {o.name:np.array(o.evaluated_get(dg).matrix_world) for o in robot}
+before_matrices={};before_angles={};original_hits={}
+for tick in range(2,289):
+    at(tick);before_matrices[tick]=matrices()
+    before_angles[tick]=float(elbow.rotation_euler.y)
+    assert abs(elbow.rotation_euler.x)<1e-8 and abs(elbow.rotation_euler.z)<1e-8
+    n,_=hits(geometry(upper),geometry(fore))
+    expected=sum(x["overlaps"] for x in failed["samples"][tick-2]["unexpected"] if x["pair"]==["Robot.Forearm.L","Robot.UpperArm.L"])
+    assert n==expected,(tick,n,expected)
+    if n:original_hits[tick]=n
+assert len(original_hits)==24 and max(original_hits.values())==28
+# Existing linear integer keyframes are replaced on Y only; never insert fractional keys.
+angles={f:before_angles[2*f] for f in range(1,145)}
+assert min(angles.values())>0 and abs(angles[1]-angles[144])<1e-6
+peak=math.degrees(max(angles.values()))
+assert 18<peak<70
+def set_cap(deg):
+    cap=math.radians(deg)
+    for f,a in angles.items():
+        elbow.rotation_euler.y=min(a,cap)
+        assert elbow.keyframe_insert(data_path="rotation_euler",index=1,frame=f)
+    bpy.context.view_layer.update()
+trials=[];selected=None
+for cap in range(math.ceil(peak)-1,17,-1):
+    set_cap(cap)
+    count=0;maximum=0
+    for tick in range(2,289):
+        at(tick);n,_=hits(geometry(upper),geometry(fore))
+        count+=int(n>0);maximum=max(maximum,n)
+    trials.append({"cap_degrees":cap,"failure_samples":count,"peak_triangle_overlaps":maximum})
+    if not count:
+        selected=cap;break
+report["elbow_repair"]={"original_peak_degrees":peak,"original_failure_samples":len(original_hits),
+                         "original_overlap_peak":28,"trials":trials,"selected_cap_degrees":selected,
+                         "method":"Only existing integer Y rotation keys capped; identical original attachment allowlist."}
+save()
+assert selected is not None,"no feasible left elbow cap; no candidate"
+assert peak-selected<35,(peak,selected)
+protected_drift=0.;max_angle_change=0.;changed_ticks=[];hand_positions=[]
+for tick in range(2,289):
+    at(tick);m=matrices()
+    drift=max(float(np.abs(m[n]-before_matrices[tick][n]).max()) for n in m if n not in affected)
+    protected_drift=max(protected_drift,drift)
+    a=float(elbow.rotation_euler.y)
+    lo=tick//2;hi=min(144,lo+1)
+    expected=(min(angles[lo],math.radians(selected))+min(angles[hi],math.radians(selected)))/2 if tick%2 else min(angles[lo],math.radians(selected))
+    assert abs(a-expected)<1e-6,(tick,a,expected)
+    delta=abs(a-before_angles[tick]);max_angle_change=max(max_angle_change,delta)
+    if delta>1e-6:changed_ticks.append(tick/2)
+    else:assert max(float(np.abs(m[n]-before_matrices[tick][n]).max()) for n in affected)<1e-6
+    hand_positions.append(m["Robot.Hand.L"][:3,3])
+assert protected_drift==0
+assert changed_ticks and changed_ticks[0]>1 and changed_ticks[-1]<144
+hand_travel=max(float(np.linalg.norm(x-hand_positions[0])) for x in hand_positions)
+assert .1*H<hand_travel< H
+report["elbow_repair"].update({"protected_matrix_drift":protected_drift,
+    "max_angle_change_degrees":math.degrees(max_angle_change),"changed_samples":changed_ticks,
+    "affected_meshes":sorted(affected),"hand_travel":hand_travel,"repair_pass":True})
+save()
 # Explicit direct joints or surface decorations only; no broad pair exemption.
 allow={}
 def joint(a,b,reason):
@@ -160,6 +233,7 @@ def check(tick,aggregate=False):
     assert wm>.035 and sm>.035 and intrusion<-.01 and ground>=-1e-6*H,(tick,wm,sm,intrusion,ground)
     dg=bpy.context.evaluated_depsgraph_get()
     matrices={o.name:np.array(o.evaluated_get(dg).matrix_world).tolist() for o in robot}
+    assert all(np.array_equal(np.array(matrices[n]),before_matrices[tick][n]) for n in matrices if n not in affected)
     return {"frame":tick/2,"camera":old["camera"],"state":old["state"],"cross_tests":cross_tests,
             "cross_aabb_candidates":cross_aabb,"cross_hits":cross_hits,"robot_nonattachment_tests":robot_tests,
             "robot_nonattachment_aabb_candidates":robot_aabb,"unexpected":unexpected,
