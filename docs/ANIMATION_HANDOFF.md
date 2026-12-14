@@ -3,6 +3,7 @@
 本节为最新交接状态，优先于下方历史记录。接手账号应使用自己当前有效且有仓库写权限的 GitHub 授权；原研发账户 trade3403。不要复制旧连接 ID、凭据或登录会话。公开研发仓库 trade3403/3dvideo（旧仓库仅历史查询），唯一研发分支 experiment/3d-cpu-render；不得修改 main、trade3403/english 或其他项目。
 
 ## 三角色对白专项 / 第七轮首次修复：静音微笑状态（2026-12-15）
+- 修复后功能CL cd6c563a41e735b1a01fd2f0d667995f913129ee 的 Run 49342287102 已确认 in_progress；后续先检查此run，不重复触发。
 - 原功能CL 8f583c827e82113fb593663aa6553bf24a8239fd 的 Run 49337070317/job 151821665454 已确认 failure；语法、缓存环境、固定ZIP及blend/WAV/timeline校验通过，scripts/trio_pip_motion.py 第31行嘴型一致性断言失败，未进入机械重定向或碰撞回归，无输出artifact。
 - 实际重新下载对白artifact 16760296447，938131 bytes，ZIP SHA256 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4、16文件CRC通过。Python本地从720000 PCM16样本逐帧独立重算：旧验证遗漏原编译器最后一句结束后静音微笑规则，675–716帧共42处不一致；补足规则后720帧speaker/line/state/RMS不一致0，neutral609/open69/smile42。原对白、音频和导演时间轴完全不改。
 - 修复脚本CL 658f36f4170cd361f9e8f5b0aad28bb94fb77bc8（[skip ci]），添加静音微笑规则、失败帧上下文及精确三状态计数/微笑帧区间门禁。更新工作流CL cd6c563a41e735b1a01fd2f0d667995f913129ee 触发一次新push，并检查报告三状态计数；原机械1439采样、碰撞、55度限位、全重载门禁均不变。尚未验证修复后Blender运行，不授权成片，不豁免人体牙列问题；先查新CL对应run，不重复触发。
