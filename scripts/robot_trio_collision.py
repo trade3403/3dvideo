@@ -290,6 +290,21 @@ at(2);bpy.ops.file.pack_all()
 blend=out/"trio-collision-candidate.blend";bpy.ops.wm.save_as_mainfile(filepath=str(blend))
 bpy.ops.wm.open_mainfile(filepath=str(blend));s=bpy.context.scene
 humans,robot=get_objects();hg,env=static_geometry();wide,solo=cameras()
+elbow=bpy.data.objects["Robot.Elbow.L"]
+action=elbow.animation_data.action;slot=elbow.animation_data.action_slot
+curves=[fc for layer in action.layers for strip in layer.strips
+        if strip.type=="KEYFRAME" for bag in strip.channelbags if bag.slot_handle==slot.handle
+        for fc in bag.fcurves]
+assert curve_signature()==curve_hash
+limit=elbow.constraints["Pip.LeftElbow.SampledClearanceLimit"]
+assert limit.type=="LIMIT_ROTATION" and limit.owner_space=="LOCAL" and limit.use_limit_y
+assert not limit.use_limit_x and not limit.use_limit_z and abs(limit.max_y-math.radians(selected))<1e-6
+for tick in range(2,289):
+    at(tick)
+    assert float(elbow.rotation_euler.y)==before_angles[tick]
+    assert abs(evaluated_elbow_angle()-min(before_angles[tick],math.radians(selected)))<1e-6
+report["elbow_repair"]["reload_curve_checks"]=287
+report["elbow_repair"]["reload_action_curve_unchanged"]=True
 assert all(hash_local(o)==local_hash[o.name] for o in robot+[o for v in humans.values() for o in v])
 reload=[]
 for tick in (2,3,19,20,94,95,144,145,174,175,287,288):
