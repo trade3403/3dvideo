@@ -163,23 +163,33 @@ def tooth_correct(tick,r):
     assert rig.animation_data and rig.animation_data.action
     times=(tick-1,tick,tick+1)
     assert times[0]>=2 and times[-1]<=1440
-    locations={}
-    for t in times:
-        update(t)
-        locations[t]={p.name:p.location.copy() for p in rig.pose.bones}
     update(tick)
     g=geometry(ob);b=geometry(bodies[r]);u=geometry(tongue[r])
     p=g[0];before=base[tick]["oral"][r]
     assert np.array_equal(p,base[tick]["teeth"][r])
     trials,tested=tooth_search(p,g,b,u,before,limits[r])
     audit={"frame":tick/2,"role":r,"kind":"rigid_teeth_translation","before":before,
-           "tested":tested,"feasible_array_trials":len(trials),"selected":None}
+           "method":"independent_parent_translation","tested":tested,
+           "feasible_array_trials":len(trials),"selected":None}
     report["corrections"].append(audit);save()
     assert trials,(tick,r,"no bounded rigid translation")
+    # Move the mesh and armature together under a new identity parent.
+    # This leaves their relative transforms and every original bone F-curve
+    # untouched, unlike inserting a fractional key into an existing action.
+    action=rig.animation_data.action
+    assert ob.parent is None and rig.parent is None
+    assert not ob.constraints and not rig.constraints
+    for obj in (ob,rig):
+        assert np.array_equal(np.array(obj.matrix_world),np.eye(4)),obj.name
+    carrier=bpy.data.objects.new(r+".StoryTeethClearanceCarrier",None)
+    s.collection.objects.link(carrier)
+    assert carrier.animation_data is None
+    for obj in (ob,rig):
+        obj.parent=carrier
+    bpy.context.view_layer.update()
+    assert np.array_equal(geometry(ob)[0],p),"identity carrier changed source mesh"
     for mag,counts,offset,q in trials:
-        for pb in rig.pose.bones:
-            transform=(rig.matrix_world@pb.bone.matrix_local).to_3x3().inverted()
-            pb.location=locations[tick][pb.name]+transform@Vector(offset)
+        carrier.location=Vector(offset)
         bpy.context.view_layer.update()
         actual=geometry(ob)
         error=float(np.linalg.norm(actual[0]-q,axis=1).max())
@@ -187,20 +197,28 @@ def tooth_correct(tick,r):
         count=[contacts(b,actual)[0],contacts(actual,u)[0],before[2]]
         if error<1e-6 and 0<disp<=MAX_DISPLACEMENT+1e-7 and all(a<=min(c,l) for a,c,l in zip(count,before,limits[r])):
             audit["selected"]={"offset":offset.tolist(),"after":count,"max_displacement":disp,"geometry_error":error}
-            chosen={pb.name:pb.location.copy() for pb in rig.pose.bones}
             break
     save()
     assert audit["selected"],(tick,r,"evaluated rigid translation failed")
-    # Anchor both neighbouring half-frames to their original locations.
-    # Only the target sampled integer frame may change.
-    for t in times:
+    # The new action has zero-valued endpoints and adjacent half-frame anchors.
+    # No original pose-bone action is edited, and no corrective displacement
+    # can propagate beyond this independent triangular pulse.
+    chosen=Vector(audit["selected"]["offset"])
+    for t in sorted({2,*times,1440}):
+        carrier.location=chosen if t==tick else Vector((0,0,0))
+        carrier.keyframe_insert("location",frame=t/2,group="Sparse rigid clearance")
+    assert rig.animation_data.action==action
+    for t in sorted({2,1440,*range(tick-4,tick+5)}):
         update(t)
-        for pb in rig.pose.bones:
-            pb.location=(chosen if t==tick else locations[t])[pb.name]
-            pb.keyframe_insert("location",frame=t/2,group=pb.name)
-    update(tick)
-    actual=geometry(ob)
-    assert float(np.linalg.norm(actual[0]-p-np.array(audit["selected"]["offset"]),axis=1).max())<1e-6
+        actual=geometry(ob)
+        expected=base[t]["teeth"][r]+(np.array(chosen) if t==tick else 0)
+        assert float(np.linalg.norm(actual[0]-expected,axis=1).max())<1e-6,(t,r,"carrier isolation")
+        if t!=tick:
+            assert tuple(carrier.location)==(0.,0.,0.),(t,"nonzero carrier")
+            assert signature(actual)==base[t]["tooth_hash"][r],(t,"non-target tooth hash")
+    audit["carrier"]=carrier.name
+    audit["isolation_probe_ticks"]=sorted({2,1440,*range(tick-4,tick+5)})
+    save()
     print("STORY_TOOTH_CORRECTION",json.dumps(audit),flush=True)
 prefs=bpy.context.preferences.edit
 previous_interp=prefs.keyframe_new_interpolation_type
@@ -278,7 +296,7 @@ for tick in range(2,1441):
         else:
             max_tooth_unchanged=max(max_tooth_unchanged,td)
             assert td<1e-6,(tick,r,"non-target tooth drift",td)
-            if not chapter02:assert signature(dg[r])==old["tooth_hash"][r]
+            assert signature(dg[r])==old["tooth_hash"][r],(tick,r,"non-target tooth hash")
         disp=float(np.linalg.norm(tg[r][0]-old["tongue"][r],axis=1).max())
         row["tongue_displacement"][r]=disp
         if (tick,r) in tongue_targets:
