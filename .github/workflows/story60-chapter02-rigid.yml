@@ -1,0 +1,50 @@
+name: One-minute story chapter 02 rigid teeth and half-frame diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-chapter02-rigid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-chapter02-rigid-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_rigid.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable face candidate and second chapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16721696666 3a2911bfd6be3cab2516fddd1e223b47e5e75bbfd28f744a3676896100dfa421 previous
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          mv chapters/output/chapter02 story
+          echo 'd0f53dae7876ceaef1130b1fda4cd9da1a920ccf6e7b9396a8006338eee1628c  previous/story30-face-diagnostic.blend' | sha256sum -c
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+      - name: Diagnose rigid teeth without bypassing oral render gate
+        env:
+          RIGID_DIAGNOSTIC_ALLOW_SOURCE_VIOLATION: '1'
+        run: |
+          blender -b previous/story30-face-diagnostic.blend --python-exit-code 1 --python scripts/story30_rigid.py
+          test -s output/story30-rigid-diagnostic.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["rigid_gate_pass"] and r["cross_gate_pass"] and len(r["reload_checks"])==10 and not r["ready_for_render"] and not r["source_oral_gate_pass"] and r["historical_oral_peak_limits"]=={"Alex":[0,389,0],"Emma":[57,387,0]}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story60-chapter02-rigid-diagnostic
+          path: output/
+          if-no-files-found: warn
