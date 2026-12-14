@@ -180,6 +180,10 @@ def test(tick,parts,snapshots):
     drift=max(float(np.abs(np.array(o.evaluated_get(dg).matrix_world)-placement@baseline[tick][o.name]).max()) for o in parts)
     assert drift<max(1e-6,1e-5*H),(tick,drift)
     visible=[o for o in parts if not o.hide_render]
+    expected_visible={o.name for o in visible}|set(snapshot_hashes)|{"Layout.StudioFloor","Layout.StudioBackdrop"}
+    actual_visible={o.name for o in s.objects if o.type=="MESH" and not o.hide_render}
+    assert actual_visible==expected_visible,(tick,"unexpected visible mesh",actual_visible-expected_visible,expected_visible-actual_visible)
+    assert all(o.hide_render for o in s.objects if o.type=="LIGHT" and not o.name.startswith("Layout."))
     rp=np.concatenate([points(o) for o in visible]);rproj=project(rp)
     gap=float(rproj[:,0].min()-hhi[0]);floor_gap=float(rproj[:,1].min()-hlo[1])
     assert gap>.1*H and floor_gap>=-1e-6*H
