@@ -10,7 +10,15 @@ out=Path("frames").resolve();out.mkdir(exist_ok=True)
 pre=json.loads(Path("gate/report.json").read_text())
 data=json.loads(Path("story/timeline.json").read_text())
 assert pre["diagnostic_pass"] and pre["ready_for_preview_render"] and len(pre["samples"])==1439
-assert pre["digit_checks"]==5756 and pre["camera_checks"]==pre["wall_checks"]==720 and pre["closeup_checks"]==424
+expected_close={"begin_again_030":424,"begin_again_060_part2":372}[data["story_id"]]
+assert expected_close==sum(x["end"]-x["start"]+1 for x in data["shots"] if x["view"]!="dual")
+assert pre["digit_checks"]==5756 and pre["camera_checks"]==pre["wall_checks"]==720 and pre["closeup_checks"]==expected_close
+if data["story_id"]=="begin_again_060_part2":
+    seam=json.loads(Path("gate/chapter-seam-report.json").read_text())
+    assert seam["diagnostic_pass"] and (seam["first_global_frame"],seam["second_global_frame"])==(720,721)
+    assert seam["first_blend_sha256"]=="449eafa22aecac12378e6a006e413ff9e1f66e1a45fd51d93255a03c4aaaf333"
+    assert seam["second_blend_sha256"]=="addd6388fe0df60a40d2b9d46931f6a120eae22308460a8b2c6de134a0de73b1"
+    assert hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest()==seam["second_blend_sha256"]
 assert data["frames"]==720 and data["fps"]==24 and len(data["shots"])==13
 shots={}
 for shot in data["shots"]:
