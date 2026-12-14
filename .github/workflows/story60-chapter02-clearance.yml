@@ -1,0 +1,48 @@
+name: One-minute story chapter 02 sparse oral clearance
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-chapter02-clearance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-chapter02-clearance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_clearance.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable rigid candidate and second chapter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16723286478 9b8582e275aa3ee5eed0de8d851672a175659c8fcb14ad21f258d40f37b0e255 previous
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+          mv chapters/output/chapter02 story
+          echo 'c264b80a131153cda8dcaef0ab5d43919640db64cf47f36ae77fd90f5575cbf8  previous/story30-rigid-diagnostic.blend' | sha256sum -c
+          echo '9bf3e137acff046284eddd2e6f62259d7dc558a3327ac05a9ee61bf8a74d3978  story/dialogue.wav' | sha256sum -c
+          echo 'e0d6702cf55ea78077f29d1a36a4d34c010161915fd6e13d95b0408068fef9ff  story/timeline.json' | sha256sum -c
+      - name: Correct only measured oral threshold violations
+        run: |
+          blender -b previous/story30-rigid-diagnostic.blend --python-exit-code 1 --python scripts/story30_clearance.py
+          test -s output/story30-clearance-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and len(r["corrections"])==12 and sum(x["kind"]=="tongue" for x in r["corrections"])==11 and sum(x["kind"]=="rigid_teeth_translation" for x in r["corrections"])==1 and all(x["selected"] for x in r["corrections"]) and r["max_unchanged_tooth_drift"]<1e-6 and max(r["rigid_edge_error"].values())<.005 and not r["ready_for_render"]'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: story60-chapter02-clearance-diagnostic
+          path: output/
+          if-no-files-found: warn
