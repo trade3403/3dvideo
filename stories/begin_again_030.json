@@ -1,0 +1,44 @@
+{
+  "id": "begin_again_030",
+  "title": "One Small Step",
+  "fps": 24,
+  "duration_seconds": 30,
+  "scene": "interior",
+  "language": "en",
+  "roles": {
+    "Alex": "am_michael",
+    "Emma": "af_heart"
+  },
+  "lines": [
+    {
+      "role": "Alex",
+      "text": "I keep thinking about the mistakes I made yesterday.",
+      "beat": "worry"
+    },
+    {
+      "role": "Emma",
+      "text": "What would you say to a friend who failed?",
+      "beat": "reframe"
+    },
+    {
+      "role": "Alex",
+      "text": "I would tell them to try one more time.",
+      "beat": "reflection"
+    },
+    {
+      "role": "Emma",
+      "text": "Then give yourself the same chance to begin again.",
+      "beat": "encourage"
+    },
+    {
+      "role": "Alex",
+      "text": "Maybe I can start with one small step today.",
+      "beat": "resolve"
+    },
+    {
+      "role": "Emma",
+      "text": "Exactly. You do not have to fix everything now.",
+      "beat": "reassurance"
+    }
+  ]
+}
