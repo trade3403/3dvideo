@@ -1,0 +1,217 @@
+"""Bounded sparse half-frame tongue correction on the rigid-tooth story.
+Keep all 720 integer poses and all other sampled tongue poses unchanged.
+Reject if any historical oral threshold is exceeded or any protected mesh drifts.
+"""
+import bpy,json,hashlib,math,itertools
+import numpy as np
+from pathlib import Path
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+s=bpy.context.scene
+out=Path("output").resolve();out.mkdir(exist_ok=True)
+source=json.loads(Path("previous/report.json").read_text())
+timeline=json.loads(Path("story/timeline.json").read_text())
+assert source["diagnostic_pass"] and source["rigid_gate_pass"] and source["cross_gate_pass"]
+assert not source["oral_gate_pass"] and not source["ready_for_render"]
+assert len(source["samples"])==1439 and timeline["frames"]==720
+roles=("Alex","Emma")
+bodies={r:bpy.data.objects[r] for r in roles}
+teeth={r:bpy.data.objects[r+".story_teeth_rigid"] for r in roles}
+tongue={r:bpy.data.objects[r+".story_tongue"] for r in roles}
+names={"Alex":("Alex","Alex.short01","Alex.male_casualsuit01"),
+       "Emma":("Emma","Emma.long01","Emma.female_casualsuit01")}
+cross=[(a,b) for a in names["Alex"] for b in names["Emma"]]
+own=[(ns[i],ns[0]) for ns in names.values() for i in (1,2)]
+pairs=cross+own
+visible=[o for o in s.objects if o.type=="MESH" and not o.hide_render and o.name.startswith(roles)]
+assert len(visible)==16
+limits={"Alex":[0,389,0],"Emma":[57,387,0]}
+assert source["historical_oral_peak_limits"]==limits
+targets={(int(x["frame"]*2),r) for x in source["samples"] for r in roles
+         if any(a>b for a,b in zip(x["oral_after"][r],limits[r]))}
+assert targets=={(117,"Alex"),(559,"Alex"),(561,"Alex"),(1053,"Alex"),(1317,"Emma")},targets
+report={"diagnostic_pass":False,"ready_for_render":False,"visual_acceptance":False,
+        "phoneme_sync_verified":False,"historical_oral_peak_limits":limits,"corrections":[],"samples":[]}
+def save():
+    (out/"report.json").write_text(json.dumps(report,indent=2))
+save()
+def geometry(o):
+    evaluated=o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh=evaluated.to_mesh()
+    try:
+        mesh.calc_loop_triangles()
+        p=np.array([tuple(evaluated.matrix_world@v.co) for v in mesh.vertices])
+        t=[tuple(x.vertices) for x in mesh.loop_triangles]
+        ids=np.array([x.polygon_index for x in mesh.loop_triangles],dtype=np.int64)
+        polygons=tuple(tuple(x.vertices) for x in mesh.polygons)
+        assert len(p) and t and np.isfinite(p).all()
+        key=(len(p),hashlib.sha256(repr(polygons).encode()).hexdigest())
+        b=BVHTree.FromPolygons([Vector(v) for v in p],t,all_triangles=True,epsilon=0)
+        return p,ids,polygons,key,b,p.min(0),p.max(0),t
+    finally:
+        evaluated.to_mesh_clear()
+def contacts(a,b):
+    if np.any(a[6]<b[5]) or np.any(b[6]<a[5]):
+        return 0,set()
+    hits=a[4].overlap(b[4])
+    return len(hits),{(int(a[1][i]),int(b[1][j])) for i,j in hits}
+
+
+def update(tick):
+    f,half=divmod(tick,2)
+    s.frame_set(f,subframe=.5*half);bpy.context.view_layer.update()
+
+
+
+def expr():
+    dg=bpy.context.evaluated_depsgraph_get()
+    return {r:{k.name:float(k.value) for k in bodies[r].data.shape_keys.evaluated_get(dg).key_blocks
+               if k.name.startswith("!ex-") or k.name=="Corrective_mouthClose_jaw"} for r in roles}
+def signature(g):
+    return hashlib.sha256(g[0].tobytes()).hexdigest()
+
+def sample():
+    gs={n:geometry(bpy.data.objects[n]) for ns in names.values() for n in ns}
+    tg={r:geometry(tongue[r]) for r in roles}
+    dg={r:geometry(teeth[r]) for r in roles}
+    cs={a+" vs "+b:contacts(gs[a],gs[b])[0] for a,b in pairs}
+    oc={r:[contacts(gs[r],dg[r])[0],contacts(dg[r],tg[r])[0],contacts(gs[r],tg[r])[0]] for r in roles}
+    protected={n:signature(g) for n,g in gs.items()}
+    protected.update({teeth[r].name:signature(dg[r]) for r in roles})
+    for o in visible:
+        if o.name not in protected and o.name not in {x.name for x in tongue.values()}:
+            protected[o.name]=signature(geometry(o))
+    return gs,tg,dg,cs,oc,protected,expr()
+base={}
+update(2)
+for r,o in tongue.items():
+    assert not o.modifiers and o.data.shape_keys and o.data.shape_keys.use_relative
+    assert o.data.users==1
+topology={}
+for tick in range(2,1441):
+    update(tick);gs,tg,dg,cs,oc,protected,ex=sample()
+    expected=source["samples"][tick-2]
+    assert expected["frame"]==tick/2 and cs==expected["contacts"] and oc==expected["oral_after"],(tick,"reload mismatch",oc,expected["oral_after"])
+    assert s.camera.name==expected["camera"]
+    for r in roles:
+        if tick==2:topology[r]=tg[r][3]
+        assert tg[r][3]==topology[r]
+    base[tick]={"contacts":cs,"oral":oc,"protected":protected,"expressions":ex,
+                "camera":s.camera.name,"tongue":{r:g[0] for r,g in tg.items()}}
+    if tick%240==0:print("STORY_TONGUE_BASELINE",tick/2,flush=True)
+# Trial transforms operate on evaluated arrays; then verify the actual Blender
+# shape-key result before accepting. All translations are in scene coordinates.
+MAX_DISPLACEMENT=.002
+def candidate_counts(p,g,b,t):
+    tree=BVHTree.FromPolygons([Vector(v) for v in p],g[7],all_triangles=True,epsilon=0)
+    return len(t[4].overlap(tree)),len(b[4].overlap(tree))
+def search(p,g,b,t,limit):
+    center=p.mean(0)
+    offsets=[np.zeros(3)]
+    for mag in (.0001,.00025,.0005,.00075,.001,.0015,.002):
+        for direction in itertools.product((-1,0,1),repeat=3):
+            if not any(direction):continue
+            v=np.array(direction,dtype=float)
+            offsets.append(v/np.linalg.norm(v)*mag)
+    candidates=[];tested=0
+    for scale in (1.,.9975,.995,.99,.985,.98,.97,.96,.95,.93,.90):
+        shrunk=center+(p-center)*scale
+        for offset in offsets:
+            q=shrunk+offset
+            disp=float(np.linalg.norm(q-p,axis=1).max())
+            if not 1e-8<disp<=MAX_DISPLACEMENT:continue
+            tested+=1
+            tc,bc=candidate_counts(q,g,b,t)
+            if tc<=limit and bc==0:
+                candidates.append((disp,tc,float(scale),offset,q))
+    candidates.sort(key=lambda x:(x[0],x[1],x[2],tuple(x[3])))
+    return candidates,tested
+prefs=bpy.context.preferences.edit
+previous_interp=prefs.keyframe_new_interpolation_type
+prefs.keyframe_new_interpolation_type="LINEAR"
+try:
+    for tick,r in sorted(targets):
+        update(tick)
+        b=geometry(bodies[r]);t=geometry(teeth[r]);g=geometry(tongue[r])
+        p=g[0];assert np.array_equal(p,base[tick]["tongue"][r])
+        before=base[tick]["oral"][r]
+        trials,tested=search(p,g,b,t,limits[r][1])
+        audit={"frame":tick/2,"role":r,"before":before,"tested":tested,"feasible_array_trials":len(trials),"selected":None}
+        report["corrections"].append(audit);save()
+        assert trials,(r,tick,"no bounded tongue correction")
+        ob=tongue[r];keys=ob.data.shape_keys
+        basis=keys.key_blocks[0]
+        coords=np.array([tuple(v.co) for v in basis.data])
+        inv=np.linalg.inv(np.array(ob.matrix_world.to_3x3()))
+        k=ob.shape_key_add(name=f"Clearance_half_{tick:04d}",from_mix=False)
+        k.relative_key=basis;k.slider_min=0;k.slider_max=1
+        for disp,tc,scale,offset,q in trials:
+            corrected=coords+(q-p)@inv.T
+            k.data.foreach_set("co",corrected.ravel())
+            k.value=1.;ob.data.update();keys.update_tag()
+            bpy.context.view_layer.update()
+            actual=geometry(ob)
+            error=float(np.linalg.norm(actual[0]-q,axis=1).max())
+            actual_disp=float(np.linalg.norm(actual[0]-p,axis=1).max())
+            count=[before[0],contacts(t,actual)[0],contacts(b,actual)[0]]
+            if error<1e-5 and actual_disp<=MAX_DISPLACEMENT+1e-7 and all(a<=min(c,l) for a,c,l in zip(count,before,limits[r])):
+                audit["selected"]={"scale":scale,"offset":offset.tolist(),"array_overlap":tc,
+                                   "after":count,"max_displacement":actual_disp,"geometry_error":error}
+                break
+        save()
+        assert audit["selected"],(r,tick,"all evaluated trials failed")
+        # Exactly zero at adjacent integer frames and at all other sampled
+        # half frames. Default linear interpolation is set above.
+        for f,v in ((tick/2-.5,0.),(tick/2,1.),(tick/2+.5,0.)):
+            k.value=v;k.keyframe_insert("value",frame=f,group="Sparse clearance")
+        update(tick)
+        assert abs(float(k.value)-1)<1e-6
+        print("STORY_TONGUE_CORRECTION",json.dumps(audit),flush=True)
+finally:prefs.keyframe_new_interpolation_type=previous_interp
+peaks={r:np.zeros(3,dtype=int) for r in roles}
+totals={r:np.zeros(3,dtype=int) for r in roles}
+max_unchanged=0.;max_changed=0.
+for tick in range(2,1441):
+    update(tick);gs,tg,dg,cs,oc,protected,ex=sample()
+    old=base[tick]
+    assert cs==old["contacts"] and protected==old["protected"] and ex==old["expressions"]
+    assert s.camera.name==old["camera"]
+    assert all(cs[a+" vs "+b]==0 for a,b in cross)
+    row={"frame":tick/2,"camera":s.camera.name,"contacts":cs,"oral_before":old["oral"],"oral_after":oc,"tongue_displacement":{}}
+    for r in roles:
+        assert tg[r][3]==topology[r]
+        disp=float(np.linalg.norm(tg[r][0]-old["tongue"][r],axis=1).max())
+        row["tongue_displacement"][r]=disp
+        if (tick,r) in targets:
+            max_changed=max(max_changed,disp)
+            assert 0<disp<=MAX_DISPLACEMENT+1e-7
+        else:
+            max_unchanged=max(max_unchanged,disp)
+            assert disp<1e-6 and oc[r]==old["oral"][r],(tick,r,disp,oc[r],old["oral"][r])
+        assert all(a<=min(b,l) for a,b,l in zip(oc[r],old["oral"][r],limits[r])),(tick,r,oc[r],old["oral"][r])
+        peaks[r]=np.maximum(peaks[r],oc[r]);totals[r]+=oc[r]
+    report["samples"].append(row)
+    if tick%120==0:save();print("STORY_TONGUE_CHECK",tick/2,flush=True)
+assert len(report["samples"])==1439
+report.update({"oral_peaks":{r:v.tolist() for r,v in peaks.items()},"oral_totals":{r:v.tolist() for r,v in totals.items()},
+               "max_unchanged_tongue_drift":max_unchanged,"max_changed_tongue_displacement":max_changed,
+               "protected_scene_checks":1439,"oral_gate_pass":True,"cross_gate_pass":True})
+save()
+update(2);bpy.ops.file.pack_all()
+bpy.ops.wm.save_as_mainfile(filepath=str(out/"story30-clearance-candidate.blend"))
+# Reopen to verify all corrected half frames, adjacent integers and endpoints.
+bpy.ops.wm.open_mainfile(filepath=str(out/"story30-clearance-candidate.blend"))
+s=bpy.context.scene
+reload=[]
+for tick in sorted({2,1440}|{t+i for t,r in targets for i in (-1,0,1)}):
+    update(tick);expected=report["samples"][tick-2]
+    assert s.camera.name==expected["camera"]
+    for r in roles:
+        b=geometry(bpy.data.objects[r]);t=geometry(bpy.data.objects[r+".story_teeth_rigid"]);u=geometry(bpy.data.objects[r+".story_tongue"])
+        c=[contacts(b,t)[0],contacts(t,u)[0],contacts(b,u)[0]]
+        assert c==expected["oral_after"][r],(tick,r,c,expected["oral_after"][r])
+    reload.append(tick/2)
+report["reload_checks"]=reload
+report["limitations"]="Five isolated half-frame tongue shape corrections, bounded 0.002 scene units; candidate uses whole-tongue small translations/scaling, not an anatomical tongue controller. All other integer/half samples protected. No continuous collision or phoneme/visual acceptance. Frozen body remains; no complete render permission."
+report["diagnostic_pass"]=True;save()
+print("STORY_TONGUE_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
