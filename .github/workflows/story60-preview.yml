@@ -1,0 +1,47 @@
+name: One-minute original story final preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/story60-preview.yml'
+      - 'scripts/story60_assemble.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: story60-preview-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/story60_assemble.py
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -version
+      - name: Fetch both frozen chapter videos and exact source audio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16718241361 64e55751e42bc6a88cc166f57c4d8bf9b73ff8b135eaaf35f31f93671a1602af chapter01
+          fetch 16734268496 431f5337eacfb4d4c2e14ac1dcffb0fdf5ac95cd7dd1e3e4ffbb172e6f4a0a84 chapter02
+          fetch 16719237931 d41b68a0dcf03430157b46be86acfc75a5d03683e4eca951a8983c20af4107f0 chapters
+      - name: Join video without re-encoding and verify all 1440 decoded frames
+        run: |
+          python3 scripts/story60_assemble.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frames"]==1440 and r["duration_seconds"]==60 and r["video_stream_copy"] and r["decoded_frame_hashes_match"]==1440 and r["pcm_exact_concat"] and len(r["camera_cuts"])==25 and len(r["speaker_jaw_checks"])==12 and r["chapter_geometry_seam_pass"]'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story60-preview
+          path: output/
+          if-no-files-found: error
