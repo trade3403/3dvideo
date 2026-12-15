@@ -31,6 +31,10 @@ old={r:bpy.data.objects[r+".story_teeth_rigid"] for r in roles}
 new={r:bpy.data.objects[r+".independent_dental_diagnostic"] for r in roles}
 assert all(o.hide_render for o in old.values()) and all(not o.hide_render for o in new.values())
 bounds_cache={};vertices_cache={};triangles_cache={};polygon_cache={}
+# Capture actual evaluated local coordinates and actual evaluated affine
+# matrices, not an idealized head transform or source mesh coordinates.
+oral_names={r+suffix for r in roles for suffix in (".independent_dental_diagnostic",".story_tongue")}
+oral_local_cache={};oral_matrix_cache={};oral_precise_cache={}
 attachment_names={"Alex.male_casualsuit01","Emma.female_casualsuit01","Alex.short01","Emma.long01"}
 def geom(o):
     ev=o.evaluated_get(bpy.context.evaluated_depsgraph_get());m=ev.to_mesh()
@@ -38,6 +42,12 @@ def geom(o):
         m.calc_loop_triangles()
         p=np.array([tuple(ev.matrix_world@v.co) for v in m.vertices],dtype=np.float64)
         f=np.array([tuple(x.vertices) for x in m.loop_triangles],dtype=np.int64)
+        if o.name in oral_names:
+            local=np.array([tuple(v.co) for v in m.vertices],dtype=np.float64)
+            mat=np.array(ev.matrix_world,dtype=np.float64)
+            precise=local@mat[:3,:3].T+mat[:3,3]
+            assert float(np.abs(precise-p).max())<2e-6,(o.name,"world reconstruction mismatch")
+            oral_local_cache[o.name]=local;oral_matrix_cache[o.name]=mat;oral_precise_cache[o.name]=precise
         bounds_cache[o.name]=(p.min(0),p.max(0))
         vertices_cache[o.name]=p;triangles_cache[o.name]=f
         if o.name in attachment_names:
@@ -320,18 +330,48 @@ for r in roles:
         rows.append((ids,tt,edges))
     assert sum(len(tt) for ids,tt,e in rows)==len(t0)
     layouts[r]=rows
-def dental_audit(r,p,base):
-    parts=[];delta=0.
+def dental_audit(r,p,base,local0,mat0,local1,mat1):
+    # Subtract actual evaluated local vertices BEFORE the actual world
+    # linear transform, in float64. This avoids cancellation when short
+    # edges are represented by separately rounded world coordinates.
+    # Retain the old measurement as a separately reported diagnostic.
+    assert np.array_equal(local0,local1),(r,"evaluated local dental deformation")
+    M0=mat0[:3,:3];M1=mat1[:3,:3]
+    D=M1@np.linalg.inv(M0)
+    rigid_error=float(np.abs(D.T@D-np.eye(3)).max())
+    assert rigid_error<1e-5 and abs(np.linalg.det(D)-1)<1e-5,(r,"nonrigid actual oral matrix",rigid_error)
+    parts=[];delta=0.;rounded_delta=0.;rounding_bound=0.
+    precise0=local0@M0.T+mat0[:3,3]
+    precise1=local1@M1.T+mat1[:3,3]
+    assert max(float(np.abs(precise0-base).max()),float(np.abs(precise1-p).max()))<2e-6
     for ids,tt,e in layouts[r]:
         q=p[ids];orig=base[ids]
         assert np.array_equal(closed(q,tt),tt)
-        a=np.linalg.norm(orig[e[:,0]]-orig[e[:,1]],axis=1);b=np.linalg.norm(q[e[:,0]]-q[e[:,1]],axis=1)
+        i,j=ids[e[:,0]],ids[e[:,1]]
+        a=np.linalg.norm((local0[i]-local0[j])@M0.T,axis=1)
+        b=np.linalg.norm((local1[i]-local1[j])@M1.T,axis=1)
         mask=a>1e-5;assert mask.any()
         delta=max(delta,float(np.abs(b[mask]/a[mask]-1).max()))
+        ar=np.linalg.norm(base[i]-base[j],axis=1);br=np.linalg.norm(p[i]-p[j],axis=1)
+        oldmask=ar>1e-5;assert oldmask.any()
+        rounded_delta=max(rounded_delta,float(np.abs(br[oldmask]/ar[oldmask]-1).max()))
+        # Reverse triangle inequality bounds the measured edge length error
+        # by the actual reconstruction residual of the two endpoints.
+        e0=(base-precise0);e1=(p-precise1)
+        eps0=np.linalg.norm(e0[i]-e0[j],axis=1)
+        eps1=np.linalg.norm(e1[i]-e1[j],axis=1)
+        assert np.all(np.abs(ar-a)<=eps0+1e-12) and np.all(np.abs(br-b)<=eps1+1e-12),(r,"rounding residual does not explain edge lengths")
+        upper=(np.abs(b[oldmask]-a[oldmask])+eps0[oldmask]+eps1[oldmask])/ar[oldmask]
+        assert np.all(np.abs(br[oldmask]/ar[oldmask]-1)<=upper+1e-9)
+        rounding_bound=max(rounding_bound,float(upper.max()))
         parts.append((q,tt))
     result=audit(parts);assert clear(result),(r,result)
-    assert delta<.0005,(r,delta)
-    return {"component_count":len(parts),"geometry":result,"relative_edge_change_vs_frozen_sample":delta}
+    # Same numerical acceptance threshold, applied to actual edge vectors.
+    assert delta<.0005,(r,delta,rounded_delta,rounding_bound)
+    return {"component_count":len(parts),"geometry":result,"relative_edge_change_vs_frozen_sample":delta,
+            "rounded_world_edge_change":rounded_delta,"rounded_world_error_bound":rounding_bound,
+            "evaluated_local_vertices_exact":True,"actual_matrix_rigidity_error":rigid_error,
+            "edge_measurement":"float64 evaluated local edge vectors multiplied by actual evaluated world linear matrices"}
 
 def rotation_channel(p):
     if p.rotation_mode=="QUATERNION":return p.rotation_quaternion.copy()
@@ -365,9 +405,9 @@ def base(tick):
     st=full_state(tick)
     assert state_hash(st)==grounded["samples"][tick-2]["candidate_hash"],(tick,"frozen drift")
     assert all(np.array_equal(weight_mask(r),masks[r]) for r in roles)
-    return st,{n:vertices_cache[n] for n in mesh_names},{n:triangles_cache[n] for n in mesh_names},dict(polygon_cache),own_counts(),expr(),head_mats(),lower_rotations()
+    return st,{n:vertices_cache[n] for n in mesh_names},{n:triangles_cache[n] for n in mesh_names},dict(polygon_cache),own_counts(),expr(),head_mats(),lower_rotations(),dict(oral_local_cache),dict(oral_matrix_cache),dict(oral_precise_cache)
 def assess(tick,amps,baseline):
-    st,vertices0,triangles0,polygons0,own0,face0,head0,lower0=baseline
+    st,vertices0,triangles0,polygons0,own0,face0,head0,lower0,local0,mat0,precise0=baseline
     oldrot={r:rotation_channel(upper[r]) for r in roles}
     angles={r:[float(amps[0]*envelope(r,tick/2)[0]),float(amps[1]*envelope(r,tick/2)[1])] for r in roles}
     try:
@@ -410,9 +450,12 @@ def assess(tick,amps,baseline):
             head_angles[r]=math.degrees(math.acos(float(np.clip((np.trace(R)-1)/2,-1,1))))
             follow_error[r]={}
             for ob in oral_objects[r]:
+                assert np.array_equal(local0[ob.name],oral_local_cache[ob.name]),(r,ob.name,"oral local vertices changed")
                 expected=vertices0[ob.name]@R.T+D[:3,3]
                 follow_error[r][ob.name]=float(np.abs(vertices_cache[ob.name]-expected).max())
-            dental[r]=dental_audit(r,vertices_cache[new[r].name],vertices0[new[r].name])
+                assert float(np.abs(oral_precise_cache[ob.name]-(precise0[ob.name]@R.T+D[:3,3])).max())<2e-6,(r,ob.name,"precise follow mismatch")
+            n=new[r].name
+            dental[r]=dental_audit(r,vertices_cache[n],vertices0[n],local0[n],mat0[n],oral_local_cache[n],oral_matrix_cache[n])
         groups={r:{n:lazy_cache(n) for n in after["visible"] if group(n)==r} for r in labels}
         assert [len(groups[r]) for r in labels]==[8,8,25]
         cross=0;checks=0
@@ -445,7 +488,7 @@ def assess(tick,amps,baseline):
         return {"candidate_hash":state_hash(after),"rotation_channels":{r:list(rotation_channel(upper[r])) for r in roles},"original_forearm_channels":{r:list(lower0[r]) for r in roles},"facial_hash":state_hash(face0),"frame":tick/2,"angles":angles,"motion":motion,"non_target_drift":non_target,"head_matrix_drift":head_error,
             "cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env_hits,"raw_oral":oral,
             "protected_mesh_pass":protected,"protected_differences":protected_differences,
-            "actual_x_gaps":gaps,"oral_follow_pass":oral_follow_pass,"oral_follow_error":follow_error,"head_angles_degrees":head_angles,"dental":dental,"own_contacts_before":own0,"own_contacts_after":own,"own_contact_pass":own_ok,"contacts":contact,
+            "actual_x_gaps":gaps,"oral_follow_pass":oral_follow_pass,"oral_follow_error":follow_error,"head_angles_degrees":head_angles,"dental":dental,"oral_evaluated_hash":state_hash({n:{"local":hashlib.sha256(oral_local_cache[n].tobytes()).hexdigest(),"matrix":oral_matrix_cache[n].tolist()} for n in sorted(oral_names)}),"own_contacts_before":own0,"own_contacts_after":own,"own_contact_pass":own_ok,"contacts":contact,
             "wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"mouth_margin":close,"closeup_pass":close_ok,"pass":gate}
     finally:
         for r in roles:restore(upper[r],oldrot[r])
@@ -609,6 +652,7 @@ def verify_sample(tick):
     state=full_state(tick)
     assert state_hash(state)==row["candidate_hash"],(tick,"keyed/reloaded candidate geometry mismatch")
     assert state_hash(expr())==row["facial_hash"] and material_signature()==material_before
+    assert state_hash({n:{"local":hashlib.sha256(oral_local_cache[n].tobytes()).hexdigest(),"matrix":oral_matrix_cache[n].tolist()} for n in sorted(oral_names)})==row["oral_evaluated_hash"],(tick,"oral local/matrix reload drift")
     assert all(list(lower_rotations()[r])==row["original_forearm_channels"][r] and list(rotation_channel(upper[r]))==row["rotation_channels"][r] and np.array_equal(weight_mask(r),masks[r]) for r in roles)
 for tick in range(2,1441):
     verify_sample(tick);report["exact_keyed_matches"]+=1
