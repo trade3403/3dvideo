@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m py_compile scripts/trio_stage_grounded_bake.py
+      # Retry with distinct dental_tree and floor_tree bindings; all geometry gates unchanged.
       - uses: ./.github/actions/cached-mpfb
       - name: Verify frozen scene and accepted camera diagnostic
         env:
