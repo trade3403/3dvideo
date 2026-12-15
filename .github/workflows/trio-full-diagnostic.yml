@@ -1,0 +1,126 @@
+name: Trio full thirty-second diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-full-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-full-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_full_diagnostic_shard.py scripts/trio_full_diagnostic_assemble.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen coordinated scene, material and prior diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16852715164 d75e861c91484f0ba606a94b520e9743ad2a83d726dba6e8d70d4bdc4ae00b92 coordinated
+          fetch 16824005844 335dafabde4fe2a0d9a352667462e4007be36452a35705e3fefc494a07e5a3a0 ivory
+          fetch 16826158646 8177f6e2c8eac4b67aadd863f5a0634a72e85f372f07999cb00867cbefb62d9b prior-preview
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo '259822a35f7d36b31ef7d5349e7faa0b5af42f804f7f7e2e0d804ec43c109eaf  coordinated/trio-arm-coordinated-diagnostic.blend' | sha256sum -c
+          echo 'e1965a8c9130816819e4897dc6cdc0a2736e38104b163c1381a2b5de480034fb  coordinated/report.json' | sha256sum -c
+          echo '4f84133d0e4af8291475178cafce0b83546913f6f4e196abbe866aa9e79c8c62  ivory/report.json' | sha256sum -c
+          echo 'a753b18a905b4ba983f0a1125a0b5927e7f90db75967e3d06973870ca0ee813e  prior-preview/report.json' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          fetch 16854901493 e6e0e610c78338df31d690ee67abac80a11132746a8050c00c0a742f532a534f short-preview
+          echo '26a1d4ab5a74bbfd11858d1ba6a427b8958f5a0ae843e75417414a2fb366f32e  short-preview/report.json' | sha256sum -c
+          echo '6e2fc91ff9db96974d19993bc68cb703309aeb6dd6bc7ed64f21373f338af2c1  short-preview/trio-coordinated-motion-diagnostic.mp4' | sha256sum -c
+          echo '0d78754189deb7723150a184476fe5f5afa966d882b2f23d88da159aa3fbf644  short-preview/preview-exact.wav' | sha256sum -c
+      - name: Render and verify 90 consecutive source frames
+        env:
+          TRIO_SHARD: ${{ matrix.shard }}
+        run: |
+          blender -b coordinated/trio-arm-coordinated-diagnostic.blend --python-exit-code 1 --python scripts/trio_full_diagnostic_shard.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frame_count"]==r["exact_scene_state_matches"]==len(r["frames"])==90; assert [x["frame"] for x in r["frames"]]==list(range(r["start"],r["end"]+1)); assert all(x["camera"]==x["render_camera"] and hashlib.sha256((Path("output/frames")/x["file"]).read_bytes()).hexdigest()==x["sha256"] for x in r["frames"])'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-full-shard-${{ matrix.shard }}
+          path: output/
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: trio-full-shard-*
+          path: shards
+          merge-multiple: false
+      - name: Verify frozen coordinated scene, material and prior diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16852715164 d75e861c91484f0ba606a94b520e9743ad2a83d726dba6e8d70d4bdc4ae00b92 coordinated
+          fetch 16824005844 335dafabde4fe2a0d9a352667462e4007be36452a35705e3fefc494a07e5a3a0 ivory
+          fetch 16826158646 8177f6e2c8eac4b67aadd863f5a0634a72e85f372f07999cb00867cbefb62d9b prior-preview
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo '259822a35f7d36b31ef7d5349e7faa0b5af42f804f7f7e2e0d804ec43c109eaf  coordinated/trio-arm-coordinated-diagnostic.blend' | sha256sum -c
+          echo 'e1965a8c9130816819e4897dc6cdc0a2736e38104b163c1381a2b5de480034fb  coordinated/report.json' | sha256sum -c
+          echo '4f84133d0e4af8291475178cafce0b83546913f6f4e196abbe866aa9e79c8c62  ivory/report.json' | sha256sum -c
+          echo 'a753b18a905b4ba983f0a1125a0b5927e7f90db75967e3d06973870ca0ee813e  prior-preview/report.json' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          fetch 16854901493 e6e0e610c78338df31d690ee67abac80a11132746a8050c00c0a742f532a534f short-preview
+          echo '26a1d4ab5a74bbfd11858d1ba6a427b8958f5a0ae843e75417414a2fb366f32e  short-preview/report.json' | sha256sum -c
+          echo '6e2fc91ff9db96974d19993bc68cb703309aeb6dd6bc7ed64f21373f338af2c1  short-preview/trio-coordinated-motion-diagnostic.mp4' | sha256sum -c
+          echo '0d78754189deb7723150a184476fe5f5afa966d882b2f23d88da159aa3fbf644  short-preview/preview-exact.wav' | sha256sum -c
+      - name: Provision and smoke-test FFmpeg encoders
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=640x360:r=24 -f lavfi -i sine=frequency=440:sample_rate=24000 -t 1 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 24000 -ac 1 "$tmp/smoke.mp4"
+          ffprobe -v error -count_frames -show_streams -of json "$tmp/smoke.mp4" > "$tmp/probe.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); v=[s for s in r["streams"] if s["codec_type"]=="video"]; a=[s for s in r["streams"] if s["codec_type"]=="audio"]; assert len(v)==len(a)==1 and v[0]["codec_name"]=="h264" and int(v[0]["nb_read_frames"])==24 and a[0]["codec_name"]=="aac" and int(a[0]["sample_rate"])==24000 and a[0]["channels"]==1' "$tmp/probe.json"
+      - name: Assemble all 720 frames with exact full dialogue
+        run: |
+          python3 scripts/trio_full_diagnostic_assemble.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["frame_count"]==r["exact_scene_state_matches"]==len(r["frames"])==720 and r["duration_seconds"]==30 and len(r["shards"])==8; assert r["exact_pcm"]["sample_count"]==720000 and r["exact_pcm"]["sha256"]==r["audio_sha256"] and r["video"]["decoded_audio_correlation"]>.95 and sum(x["short_overlap"] for x in r["frames"])==144; assert not any(r[k] for k in ("ready_for_render","visual_acceptance","motion_naturalness_approved","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived","candidate_saved")); assert all(hashlib.sha256((Path("output")/x["file"]).read_bytes()).hexdigest()==x["sha256"] for x in (r["video"],r["exact_pcm"]))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-full-030-diagnostic
+          path: output/
+          if-no-files-found: warn
