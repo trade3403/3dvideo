@@ -253,7 +253,56 @@ def enable_followers(enabled):
     for cs in followers.values():
         for con in cs:con.mute=not enabled
     bpy.context.view_layer.update()
-assert state_hash(full_state(2))==grounded["samples"][0]["candidate_hash"],"muted binding changed frozen scene"
+
+# Local, smooth, normal-direction clearance layer on the actual head-weighted
+# collar/hair regions. Original meshes, weights and armature modifiers stay
+# untouched. New groups are not bone names; disabled modifiers reproduce
+# the frozen input. The chosen constant offsets are separately measured.
+correctives={};corrective_masks={}
+report["attachment_correctives"]={}
+for r in roles:
+    for n in (clothes[r],hair[r]):
+        o=bpy.data.objects[n]
+        assert len(o.modifiers)==1 and o.modifiers[0].type=="ARMATURE"
+        assert o.vertex_groups.get("DialogueHeadClearanceMask") is None
+        assert rigs[r].pose.bones.get("DialogueHeadClearanceMask") is None
+        ids={g.index for g in o.vertex_groups if g.name in affected_names[r]}
+        seeds={v.index for v in o.data.vertices if any(g.group in ids and g.weight>1e-8 for g in v.groups)}
+        assert seeds
+        adj=[set() for _ in o.data.vertices]
+        for e in o.data.edges:
+            i,j=e.vertices;adj[i].add(j);adj[j].add(i)
+        weights={i:1. for i in seeds};front=set(seeds)
+        for value in (.75,.5,.25):
+            front={j for i in front for j in adj[i]}-set(weights)
+            weights.update({j:value for j in front})
+        group=o.vertex_groups.new(name="DialogueHeadClearanceMask")
+        for value in (1.,.75,.5,.25):
+            idx=sorted(i for i,v in weights.items() if v==value)
+            if idx:group.add(idx,value,"REPLACE")
+        mod=o.modifiers.new(name="DialogueHeadClearance",type="DISPLACE")
+        mod.direction="NORMAL";mod.mid_level=0.;mod.strength=0.
+        mod.vertex_group=group.name;mod.show_viewport=False;mod.show_render=False
+        correctives[n]=mod
+        mask=np.zeros(len(o.data.vertices),dtype=bool);mask[list(weights)]=True
+        corrective_masks[n]=mask
+        report["attachment_correctives"][n]={"role":r,"seed_vertices":len(seeds),"affected_vertices":len(weights),
+            "mask_sha256":hashlib.sha256(mask.tobytes()).hexdigest(),"weights_sha256":state_hash(sorted(weights.items())),
+            "modifier":mod.name,"group":group.name}
+def set_corrective(n,strength,enabled):
+    mod=correctives[n];mod.strength=float(strength)
+    mod.show_viewport=mod.show_render=bool(enabled and strength!=0.)
+def enable_correctives(enabled):
+    for n,mod in correctives.items():
+        mod.show_viewport=mod.show_render=bool(enabled and mod.strength!=0.)
+    bpy.context.view_layer.update()
+def correction_metrics(n,uncorrected,topology):
+    q=vertices_cache[n];mask=corrective_masks[n]
+    assert len(q)==len(mask) and q.shape==uncorrected.shape
+    assert np.array_equal(triangles_cache[n],topology),(n,"corrective tessellation changed")
+    delta=np.linalg.norm(q-uncorrected,axis=1)
+    return {"max_m":float(delta.max()),"outside_mask_m":float(delta[~mask].max()) if (~mask).any() else 0.}
+assert state_hash(full_state(2))==grounded["samples"][0]["candidate_hash"],"muted binding or corrective changed frozen scene"
 save()
 def components(mesh):
     adj=[[] for _ in mesh.vertices]
@@ -415,7 +464,13 @@ def assess(tick,amps,baseline):
             apply_rotation(upper[r],axes[r],angles[r][0],oldrot[r])
             apply_rotation(upper[r],yaw_axes[r],angles[r][1],rotation_channel(upper[r]))
         enable_followers(True)
+        posed={}
+        for n in correctives:
+            geom(bpy.data.objects[n]);posed[n]=(vertices_cache[n],triangles_cache[n])
+        enable_correctives(True)
         after=full_state(tick,advance=False)
+        correction={n:correction_metrics(n,*posed[n]) for n in correctives}
+        correction_pass=all(v["max_m"]<=.004 and v["outside_mask_m"]<1e-6 for v in correction.values())
         assert all(st[k]==after[k] for k in ("cameras","lights","visible","camera"))
         assert expr()==face0 and lower_rotations()==lower0 and material_signature()==material_before
         protected_differences=[]
@@ -484,14 +539,15 @@ def assess(tick,amps,baseline):
         own_ok=all(own[r][n]<=own0[r][n] for r in roles for n in own[r])
         gaps={"Alex_Emma":float(points["Emma"][:,0].min()-points["Alex"][:,0].max()),"Emma_Pip":float(points["Pip"][:,0].min()-points["Emma"][:,0].max()),"Alex_Pip":float(points["Pip"][:,0].min()-points["Alex"][:,0].max())}
         oral_follow_pass=bool(head_rigid and all(v<2e-6 for q in follow_error.values() for v in q.values()) and max(head_angles.values())<6.0)
-        gate=bool(protected and oral_follow_pass and min(gaps.values())>=.06 and cross==env_hits==0 and all(x==[0,0,0] for x in oral.values()) and own_ok and non_target<1e-5 and all(0<=v["clearance"]<=.002 for z in contact.values() for v in z.values()) and wm>.035 and pm>.035 and intr<-.01 and close_ok and all(motion[r]<.06 for r in roles))
+        gate=bool(protected and correction_pass and oral_follow_pass and min(gaps.values())>=.06 and cross==env_hits==0 and all(x==[0,0,0] for x in oral.values()) and own_ok and non_target<1e-5 and all(0<=v["clearance"]<=.002 for z in contact.values() for v in z.values()) and wm>.035 and pm>.035 and intr<-.01 and close_ok and all(motion[r]<.06 for r in roles))
         return {"candidate_hash":state_hash(after),"rotation_channels":{r:list(rotation_channel(upper[r])) for r in roles},"original_forearm_channels":{r:list(lower0[r]) for r in roles},"facial_hash":state_hash(face0),"frame":tick/2,"angles":angles,"motion":motion,"non_target_drift":non_target,"head_matrix_drift":head_error,
             "cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env_hits,"raw_oral":oral,
             "protected_mesh_pass":protected,"protected_differences":protected_differences,
-            "actual_x_gaps":gaps,"oral_follow_pass":oral_follow_pass,"oral_follow_error":follow_error,"head_angles_degrees":head_angles,"dental":dental,"oral_evaluated_hash":state_hash({n:{"local":hashlib.sha256(oral_local_cache[n].tobytes()).hexdigest(),"matrix":oral_matrix_cache[n].tolist()} for n in sorted(oral_names)}),"own_contacts_before":own0,"own_contacts_after":own,"own_contact_pass":own_ok,"contacts":contact,
+            "actual_x_gaps":gaps,"oral_follow_pass":oral_follow_pass,"oral_follow_error":follow_error,"head_angles_degrees":head_angles,"dental":dental,"oral_evaluated_hash":state_hash({n:{"local":hashlib.sha256(oral_local_cache[n].tobytes()).hexdigest(),"matrix":oral_matrix_cache[n].tolist()} for n in sorted(oral_names)}),"attachment_correction":correction,"attachment_correction_pass":correction_pass,"own_contacts_before":own0,"own_contacts_after":own,"own_contact_pass":own_ok,"contacts":contact,
             "wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"mouth_margin":close,"closeup_pass":close_ok,"pass":gate}
     finally:
         for r in roles:restore(upper[r],oldrot[r])
+        enable_correctives(False)
         enable_followers(False)
         assert state_hash(full_state(tick,advance=False))==state_hash(st),(tick,"restore drift")
 
@@ -503,10 +559,59 @@ for line in t["lines"]:
     for r in roles:
         for axis in (0,1):
             screen.add(max(range(lo,hi+1),key=lambda tick:abs(envelope(r,tick/2)[axis])))
+# Include the exact previously rejected sample plus a regular 1-second
+# grid. Search independently per attachment because neither modifier
+# changes the body or other attachments. Keep only candidates that never
+# exceed the frozen matching-frame body/attachment overlap count.
+screen.update(range(2,1441,48));screen.add(62)
+offsets=(0.,.0005,-.0005,.001,-.001,.0015,-.0015,.002,-.002,.003,-.003,.004,-.004)
+def screen_correctives(amps):
+    survivors={n:list(offsets) for n in correctives}
+    history=[]
+    for tick in sorted(screen):
+        st=base(tick);own0=st[4]
+        oldrot={r:rotation_channel(upper[r]) for r in roles}
+        try:
+            for r in roles:
+                angles=envelope(r,tick/2)
+                apply_rotation(upper[r],axes[r],amps[0]*angles[0],oldrot[r])
+                apply_rotation(upper[r],yaw_axes[r],amps[1]*angles[1],rotation_channel(upper[r]))
+            bpy.context.view_layer.update()
+            for r in roles:geom(bodies[r])
+            for n in correctives:
+                o=bpy.data.objects[n];r=group(n)
+                set_corrective(n,0.,False);bpy.context.view_layer.update()
+                geom(o);p0=vertices_cache[n];t0=triangles_cache[n]
+                good=[]
+                for strength in survivors[n]:
+                    set_corrective(n,strength,True);bpy.context.view_layer.update()
+                    geom(o)
+                    try:
+                        metrics=correction_metrics(n,p0,t0)
+                        count0=hits(lazy_cache(r),lazy_cache(n))
+                        if count0<=own0[r][n] and metrics["max_m"]<=.004 and metrics["outside_mask_m"]<1e-6:good.append(strength)
+                    except AssertionError:
+                        pass
+                survivors[n]=good
+                set_corrective(n,0.,False);bpy.context.view_layer.update()
+            history.append({"frame":tick/2,"survivors":{n:list(v) for n,v in survivors.items()}})
+        finally:
+            enable_correctives(False)
+            for r in roles:restore(upper[r],oldrot[r])
+            bpy.context.view_layer.update()
+            assert state_hash(full_state(tick,advance=False))==state_hash(st[0]),(tick,"clearance screen restore drift")
+        if not all(survivors.values()):break
+    return survivors,history
 report["screening"]=[]
 selected=None
 for amps in ((4.,3.),(3.,2.),(2.,1.5),(1.,.75)):
-    row={"nod_yaw_degrees":list(amps),"samples":[],"pass":False}
+    survivors,history=screen_correctives(amps)
+    row={"nod_yaw_degrees":list(amps),"samples":[],"pass":False,"clearance_screen":history,"survivors":survivors}
+    if not all(survivors.values()):
+        report["screening"].append(row);save();continue
+    strengths={n:v[0] for n,v in survivors.items()}
+    row["selected_clearance_m_local"]=strengths
+    for n,v in strengths.items():set_corrective(n,v,False)
     for tick in sorted(screen):
         q=base(tick)
         try:
@@ -520,6 +625,8 @@ for amps in ((4.,3.),(3.,2.),(2.,1.5),(1.,.75)):
     if row["pass"]:selected=amps;break
 assert selected is not None,"No safe head-response candidate passed peak screening"
 report["selected_degrees"]={"nod":selected[0],"yaw":selected[1]}
+report["selected_clearance_m_local"]=strengths
+assert any(abs(v)>0 for v in strengths.values()),"expected a nonzero attachment correction for rejected source motion"
 report["selected_bones"]={r:"head" for r in roles}
 def channel_name(p):
     return "rotation_quaternion" if p.rotation_mode=="QUATERNION" else "rotation_axis_angle" if p.rotation_mode=="AXIS_ANGLE" else "rotation_euler"
@@ -646,6 +753,7 @@ def verify_curves():
         counts[r]={"channels":n,"keys_per_channel":1439,"original_curves":len(original_curves[r])}
     return counts
 enable_followers(True)
+enable_correctives(True)
 report["keyed_channels"]=verify_curves()
 def verify_sample(tick):
     row=report["samples"][tick-2]
@@ -673,6 +781,13 @@ for r in roles:
     for row in report["oral_binding"][r]:
         ob=bpy.data.objects[row["object"]];con=ob.constraints["DialogueHeadFollow"]
         assert not con.mute and con.target.name==row["carrier"] and np.array_equal(np.array(con.inverse_matrix),np.array(row["inverse"]))
+for n,row in report["attachment_correctives"].items():
+    o=bpy.data.objects[n];mod=o.modifiers[row["modifier"]];vg=o.vertex_groups[row["group"]]
+    weights=sorted((v.index,float(g.weight)) for v in o.data.vertices for g in v.groups if g.group==vg.index)
+    assert state_hash(weights)==row["weights_sha256"],(n,"clearance group reload drift")
+    strength=report["selected_clearance_m_local"][n]
+    assert abs(mod.strength-strength)<1e-9 and mod.vertex_group==vg.name and mod.direction=="NORMAL" and mod.mid_level==0.
+    assert mod.show_viewport==mod.show_render==bool(strength!=0.)
 assert verify_curves()==report["keyed_channels"]
 for tick in range(2,1441):
     verify_sample(tick);report["exact_reloaded_state_matches"]+=1
@@ -734,5 +849,5 @@ corr=float(np.corrcoef(x,y)[0,1]);assert math.isfinite(corr) and corr>.95
 assert sha(source)==report["source_blend_sha256"] and sha(blend)==report["blend_sha256"] and sha("story/timeline.json")==report["timeline_sha256"] and sha("story/dialogue.wav")==report["audio_sha256"] and material_signature()==material_before
 report.update(diagnostic_pass=True,frame_count=288,duration_seconds=12,fps=24,width=480,height=270,cycles_samples=8,exact_render_state_matches=288,
 video={"file":video.name,"sha256":sha(video),"bytes":video.stat().st_size,"video_frames":288,"video_duration":float(v["duration"]),"audio_duration":float(a["duration"]),"decoded_audio_samples":len(decoded)//2,"decoded_audio_correlation":corr},
-limitations="Bounded head nod/turn, not eye tracking or full-body acting. Existing arm action curves and facial channels retained. Separate visible oral bakes rigidly follow head with actual per-vertex error and full 34-component dental audit, raw oral/cross/environment BVH, contact, framing and garment/hair nonincrease checked. All 1439 trial/keyed/reloaded state hashes and same 288-frame audio preview checked. No breathing, eye gaze, phoneme, continuous collision, artistic, listening or production approval.")
+limitations="Bounded head nod/turn, not eye tracking or full-body acting. Existing arm action curves and facial channels retained. Separate visible oral bakes rigidly follow head with actual per-vertex error and full 34-component dental audit, raw oral/cross/environment BVH, contact, framing and garment/hair nonincrease checked. All 1439 trial/keyed/reloaded state hashes and same 288-frame audio preview checked. Local collar/hair normal clearance is bounded to 4mm, outside-mask drift below 1 micrometer and same-frame body/attachment intersection counts must not increase. No breathing, eye gaze, phoneme, continuous collision, artistic, listening or production approval.")
 save()
