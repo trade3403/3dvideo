@@ -1,0 +1,55 @@
+name: Trio chapter two stage placement and grounding diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-stage-contact.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-stage-contact-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_chapter02_stage_contact.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen scene and accepted camera diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16883663829 124dc4a44d80a41af4cf234ca58b8c774d8e167d01a28fca680b058a80247138 ivory
+          fetch 16878765592 74414310e1389ba35911da05574e2df5ff0519c0e277610452c9256ab7bd1ced bake
+          fetch 16887459465 f54d9dc0a4172a74eb2caa7529a0654f5fba82128f13e51bbf3c1ee630b24365 camera_review
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo '5b668a1ec61f052209175e2f2d882af8775416b3ba4361c87c4f5f90b1a1c804  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+          echo 'f8788d209b49aeaa12301cd81732b8dc9a749ae06ed9ce245ea8f6d4662403bd  ivory/report.json' | sha256sum -c
+          echo '5457643a37c6223a71589dc11c96f8da70d36e7ef1081e075614f53c0a5ce46c  bake/report.json' | sha256sum -c
+          echo 'd9c3477524352ad72eb917ed8462db7748402986ca93ea9e784a6351cc70b49f  camera_review/report.json' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Measure actor contact and conservative spacing over all samples
+        run: |
+          blender -b ivory/trio-ivory-dental-diagnostic.blend --python-exit-code 1 --python scripts/trio_chapter02_stage_contact.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==r["exact_frozen_state_matches"]==len(r["samples"])==1439; assert [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(set(x["actors"])=={"Alex","Emma","Pip"} for x in r["samples"]); assert len(r["spacing_trials"])==9 and len(r["summary"])==3; assert not any(r[k] for k in ("ready_for_render","visual_acceptance","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived","candidate_saved")); assert r["story_id"]=="small_steps_trio_060_part2" and r["inherited_sampled_geometry_pass"] and r["inherited_raw_oral_zero_pass"]; assert all(set(v["contacts"])=={"low_x","high_x"} for x in r["samples"] for v in x["actors"].values()); assert all(abs(v["virtual_z_offset_for_1mm"]-v["virtual_z_offset"]-.001)<1e-12 for v in r["summary"].values()); assert [x["virtual_pip_dx"] for x in r["spacing_trials"]]==[0,-.05,-.10,-.15,-.20,-.25,-.30,-.40,-.50]; assert not any(r[k] for k in ("original_raw_oral_zero_pass","motion_naturalness_approved","phoneme_sync_verified","continuous_collision_verified"))'
+          echo '5b668a1ec61f052209175e2f2d882af8775416b3ba4361c87c4f5f90b1a1c804  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-stage-contact
+          path: output/
+          if-no-files-found: warn
