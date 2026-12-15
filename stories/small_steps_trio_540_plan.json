@@ -1,0 +1,140 @@
+{
+  "id": "small_steps_trio_540",
+  "language": "en",
+  "target_seconds": 540,
+  "chapter_seconds": 30,
+  "fps": 24,
+  "roles": {
+    "Alex": "am_michael",
+    "Emma": "af_heart",
+    "Pip": "am_adam"
+  },
+  "chapters": [
+    {
+      "number": 1,
+      "start_frame": 1,
+      "end_frame": 720,
+      "topic": "Speak one short sentence",
+      "story_id": "small_steps_trio_030"
+    },
+    {
+      "number": 2,
+      "start_frame": 721,
+      "end_frame": 1440,
+      "topic": "Ask for help",
+      "story_id": "small_steps_trio_060_part2"
+    },
+    {
+      "number": 3,
+      "start_frame": 1441,
+      "end_frame": 2160,
+      "topic": "Ask someone to repeat",
+      "story_id": null
+    },
+    {
+      "number": 4,
+      "start_frame": 2161,
+      "end_frame": 2880,
+      "topic": "Introduce yourself",
+      "story_id": null
+    },
+    {
+      "number": 5,
+      "start_frame": 2881,
+      "end_frame": 3600,
+      "topic": "Talk about your day",
+      "story_id": null
+    },
+    {
+      "number": 6,
+      "start_frame": 3601,
+      "end_frame": 4320,
+      "topic": "Say what you like",
+      "story_id": null
+    },
+    {
+      "number": 7,
+      "start_frame": 4321,
+      "end_frame": 5040,
+      "topic": "Ask a simple question",
+      "story_id": null
+    },
+    {
+      "number": 8,
+      "start_frame": 5041,
+      "end_frame": 5760,
+      "topic": "Give a short answer",
+      "story_id": null
+    },
+    {
+      "number": 9,
+      "start_frame": 5761,
+      "end_frame": 6480,
+      "topic": "Describe a familiar object",
+      "story_id": null
+    },
+    {
+      "number": 10,
+      "start_frame": 6481,
+      "end_frame": 7200,
+      "topic": "Ask for directions",
+      "story_id": null
+    },
+    {
+      "number": 11,
+      "start_frame": 7201,
+      "end_frame": 7920,
+      "topic": "Practice polite requests",
+      "story_id": null
+    },
+    {
+      "number": 12,
+      "start_frame": 7921,
+      "end_frame": 8640,
+      "topic": "Make a simple plan",
+      "story_id": null
+    },
+    {
+      "number": 13,
+      "start_frame": 8641,
+      "end_frame": 9360,
+      "topic": "Explain a small problem",
+      "story_id": null
+    },
+    {
+      "number": 14,
+      "start_frame": 9361,
+      "end_frame": 10080,
+      "topic": "Offer encouragement",
+      "story_id": null
+    },
+    {
+      "number": 15,
+      "start_frame": 10081,
+      "end_frame": 10800,
+      "topic": "Tell a short story",
+      "story_id": null
+    },
+    {
+      "number": 16,
+      "start_frame": 10801,
+      "end_frame": 11520,
+      "topic": "Practice a friendly conversation",
+      "story_id": null
+    },
+    {
+      "number": 17,
+      "start_frame": 11521,
+      "end_frame": 12240,
+      "topic": "Review useful phrases",
+      "story_id": null
+    },
+    {
+      "number": 18,
+      "start_frame": 12241,
+      "end_frame": 12960,
+      "topic": "Celebrate progress",
+      "story_id": null
+    }
+  ]
+}
