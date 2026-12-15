@@ -21,7 +21,8 @@ assert prior["diagnostic_pass"] and len(prior["depth_checks"])==369
 assert hashlib.sha256((audio/"timeline.json").read_bytes()).hexdigest()==ar["timeline_sha256"]
 roles=("Alex","Emma")
 # Explicit new diagnostic mode; legacy two-role paths keep the original schedule.
-trio=timeline.get("story_id")=="small_steps_trio_030"
+chapter2=timeline.get("story_id")=="small_steps_trio_060_part2"
+trio=timeline.get("story_id") in ("small_steps_trio_030","small_steps_trio_060_part2")
 if trio:
     assert ar["story_id"]==timeline["story_id"] and ar["exact_pcm_verified"]
     assert timeline["roles"]=={"Alex":"am_michael","Emma":"af_heart","Pip":"am_adam"}
@@ -29,6 +30,10 @@ if trio:
     assert ar["human_curve_files"]==4 and ar["robot_wrong_speaker_open_frames"]==0
     assert len(timeline["cues"])==720 and len(timeline["shots"])==13
     assert hashlib.sha256((audio/"dialogue.wav").read_bytes()).hexdigest()==ar["audio_sha256"]
+if chapter2:
+    assert hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest()=="28d6751280e1bd4316fb5872e5d1456bece6c8e97d7b8718109e5fca3161e5ee"
+    assert timeline["slot_frames"]==120 and ar["robot_open_frames"]==66
+    assert all(x["speed"]==1. for x in timeline["lines"])
 human_lines=[x for x in timeline["lines"] if x["role"] in roles]
 assert len(human_lines)==(4 if trio else 6)
 bodies={r:bpy.data.objects[r] for r in roles}
@@ -237,6 +242,37 @@ try:
             source.hide_render=True;source.hide_viewport=True
             oral[r].append(ob)
 finally:prefs.keyframe_new_interpolation_type=old_interp
+# Blender 5 keyframe_insert may ignore the preferences interpolation setting.
+# Only new chapter-two shape-key actions are explicitly linearized.
+if chapter2:
+    curve_rows=[]
+    for r in roles:
+        for label,k in [(r,bodies[r].data.shape_keys)]+[(o.name,o.data.shape_keys) for o in oral[r]]:
+            ad=k.animation_data
+            assert ad and ad.action and ad.action_slot
+            curves=[]
+            for layer in ad.action.layers:
+                for strip in layer.strips:
+                    if strip.type=="KEYFRAME":
+                        bag=strip.channelbag(ad.action_slot)
+                        if bag:curves.extend(bag.fcurves)
+            assert curves
+            count=0;nonlinear=0
+            for fc in curves:
+                assert fc.data_path.startswith('key_blocks["') and fc.data_path.endswith('"].value')
+                for key in fc.keyframe_points:
+                    count+=1;nonlinear+=int(key.interpolation!="LINEAR")
+                    key.interpolation="LINEAR"
+                fc.update()
+                assert all(key.interpolation=="LINEAR" for key in fc.keyframe_points)
+            curve_rows.append({"object":label,"curves":len(curves),"keys":count,"original_non_linear_keys":nonlinear})
+    report["explicit_linear_shape_key_actions"]=curve_rows
+    report["source_pose_blend_sha256"]=hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest()
+    report["motion_naturalness_approved"]=False
+    report["new_asset_accepted"]=False
+    report["original_rigidity_gate_pass"]=False
+    report["original_zero_overlap_gate_waived"]=False
+    save()
 # Validate candidate at all 720 integer frames. Contacts are not signed depths.
 # Historical oral thresholds are retained as a separate acceptance gate.
 roles_mesh={"Alex":("Alex","Alex.short01","Alex.male_casualsuit01"),
@@ -330,11 +366,39 @@ report.update({"curve_error":max_curve_error,"oral_geometry_error":max_oral_erro
 report["oral_gate_pass"]=all(np.all(peaks[r]<=limits[r]) for r in roles)
 report["cross_gate_pass"]=all(contact_totals[a+" vs "+b]==0 for a,b in cross)
 report["framing_gate_pass"]=head_failures==0 and intrusions==0
+if chapter2:
+    report["half_frames"]=[]
+    half_peaks={r:np.zeros(3,dtype=int) for r in roles}
+    half_totals={r:np.zeros(3,dtype=int) for r in roles}
+    half_cross=0;half_head=0.
+    for tick in range(3,1440,2):
+        update(tick);f=tick//2
+        assert s.camera.name==expected_cameras[f][0]
+        gs={n:geometry(bpy.data.objects[n]) for ns in roles_mesh.values() for n in ns}
+        cx=sum(contacts(gs[a],gs[b])[0] for a,b in cross);half_cross+=cx
+        row={"frame":tick/2,"camera":s.camera.name,"cross_triangle_pairs":cx,"roles":{}}
+        for r in roles:
+            g=[geometry(o) for o in oral[r]]
+            c=[contacts(gs[r],g[0])[0],contacts(g[0],g[1])[0],contacts(gs[r],g[1])[0]]
+            half_peaks[r]=np.maximum(half_peaks[r],c);half_totals[r]+=c
+            error=float(np.abs(np.array(anchor(r))-np.array(rest_anchor[r])).max());half_head=max(half_head,error)
+            row["roles"][r]={"oral":c,"jaw":float(values(r)[0]),"head_error":error}
+        report["half_frames"].append(row)
+        if f%120==0:save();print("TRIO_CHAPTER2_HALF",tick/2,flush=True)
+    assert len(report["half_frames"])==719 and half_head<1e-5
+    report.update({"half_sample_count":719,"half_cross_triangle_pairs":half_cross,"half_cross_gate_pass":half_cross==0,
+        "half_head_error":half_head,"half_oral_peaks":{r:half_peaks[r].tolist() for r in roles},
+        "half_oral_totals":{r:half_totals[r].tolist() for r in roles},
+        "half_historical_oral_gate_pass":all(np.all(half_peaks[r]<=limits[r]) for r in roles),
+        "raw_oral_zero_pass":all(not np.any(peaks[r]) and not np.any(half_peaks[r]) for r in roles)})
+    save()
 # Even if diagnostic measurements pass, a new moving jaw/tongue and subframe
 # validation are still required. Never label this a render-ready scene.
 report["limitations"]="Frozen original first-frame body pose; bounded source facial curves and nearest old corrected oral pose, linear shape interpolation between samples, not a reusable jaw rig. Historical oral peak gates reported separately; no half-frame, tooth rigidity at subframes, hand motion, full animation or phoneme acceptance."
 if trio:
     report["limitations"]+=" Human-only trio dialogue source diagnostic; four human turns, both humans passive during two Pip turns. Pip mesh, final trio cameras, oral half-frame/rigidity gates, gestures and render-ready integration not yet implemented."
+if chapter2:
+    report["limitations"]="Second chapter human-only retarget from the immutable original pose library. Explicit linear new shape-key actions; all 720 integer and 719 half-frame raw oral samples and body/hair/clothing cross-person proxy checked. Historical peak limits are reported, not proof of zero oral contacts, signed clearance, full self-collision, rigidity, continuous collision, phoneme synchronization or artistic approval. Pip not integrated, original trio timeline unchanged. No production approval."
 save()
 s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=16;s.cycles.use_denoising=True;s.cycles.seed=19
 s.render.image_settings.file_format="PNG";s.render.image_settings.color_mode="RGB";s.render.use_file_extension=True
