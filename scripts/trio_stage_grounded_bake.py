@@ -278,7 +278,7 @@ def components(mesh):
         groups.append(np.array(sorted(g),dtype=np.int64))
     return groups
 def bvh(p,t):return BVHTree.FromPolygons([Vector(v) for v in p],t.tolist(),all_triangles=True,epsilon=0)
-def tree(p,t):
+def dental_tree(p,t):
     return (p.min(0),p.max(0),bvh(p,t))
 def count(a,b):
     if np.any(a[1]<b[0]) or np.any(b[1]<a[0]):return 0
@@ -303,7 +303,7 @@ def inside(q,p,t):
     val=abs(float(np.arctan2(num,den).sum()/(2*math.pi)))
     return val>.5, .1<val<.9
 def audit(parts):
-    tr=[tree(p,t) for p,t in parts];selfhits=0;overlap_pairs=0;triangle_pairs=0;contained=0;ambiguous=0
+    tr=[dental_tree(p,t) for p,t in parts];selfhits=0;overlap_pairs=0;triangle_pairs=0;contained=0;ambiguous=0
     for (p,t),a in zip(parts,tr):
         for i,j in a[2].overlap(a[2]):
             if i<j and not set(t[i]).intersection(t[j]):selfhits+=1
@@ -386,9 +386,9 @@ for tick in range(2,1441):
     environment=[lazy(vertices_cache[n],triangles_cache[n]) for n in ("Trio.StudioFloor","Trio.StudioBackdrop")]
     env_hits=sum(hits(g,e) for x in groups.values() for g in x.values() for e in environment)
     assert env_hits==0,(tick,env_hits)
-    tree,top=floor_bvh()
+    floor_tree,top=floor_bvh()
     points={r:np.concatenate([g[0] for g in groups[r].values()]) for r in labels}
-    contact={r:contacts(p,tree,top) for r,p in points.items()}
+    contact={r:contacts(p,floor_tree,top) for r,p in points.items()}
     assert all(0<=v["clearance"]<=.002 for x in contact.values() for v in x.values()),(tick,contact)
     dental={}
     for r in roles:
