@@ -9,7 +9,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: trio-pose-motion-audit-\${{ github.ref }}
+  group: trio-pose-motion-audit-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   review:
@@ -21,7 +21,7 @@ jobs:
       - uses: ./.github/actions/cached-mpfb
       - name: Verify grounded stage candidate and dialogue source
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           fetch() {
