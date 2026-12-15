@@ -1,0 +1,53 @@
+name: Trio arm attachment and alternative control diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-arm-attachment-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-arm-attachment-trial-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_arm_attachment_trial.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify grounded stage and actual pose baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16838803985 712ab75ed13835e0ced351349f7f5f8db890f04e38f06a3cc84de9e4cfcfb168 grounded
+          echo '28080502eb1b40838e04eb26ce6adade7240e93ecbdeab4546c4d47037d0419c  grounded/report.json' | sha256sum -c
+          echo '6f0d01deafe799105aebbb0afc88e23eaf98dcf742cba92e36b8c89ff04b74f9  grounded/trio-stage-grounded-diagnostic.blend' | sha256sum -c
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          fetch 16840706887 c9ff9f94c6910132f1cdf38b7fe7eb571e07e972e0382c85207b9425ee9466db pose
+          echo 'b8e24ca2ca344181c78aedea4f1f1bf124ebd74f441b5f0c21f4bc44cf462c08  pose/report.json' | sha256sum -c
+          fetch 16844713309 1a4c63ceba07235fe61481de78d26243b0543730820495f9df744141afe7909c arm
+          echo '9f02e71eb5b9179330fbe888563ca781152eb2da9c7ab36656aa54e4208dd9bd  arm/report.json' | sha256sum -c
+      - name: Diagnose attachments and screen alternative controls
+        run: |
+          blender -b grounded/trio-stage-grounded-diagnostic.blend --python-exit-code 1 --python scripts/trio_arm_attachment_trial.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["attachment_reproduction"])==3 and all(not x["row"]["pass"] and not x["row"]["protected_mesh_pass"] and x["row"]["protected_differences"] for x in r["attachment_reproduction"]); assert len(r["control_metadata"])==5 and all(len(x["attachments"])==2 for x in r["control_metadata"]); assert len(r["trials"])==6 and all(len(x["rows"])==6 and x["role"]=="Emma" for x in r["trials"]); assert r["selected_degrees"]["Alex"]==.75 and r["selected_bones"]["Alex"]=="upperarm01.R"; assert bool(r["selected_degrees"]["Emma"])==bool(r["selected_bones"]["Emma"])==any(t["pass"] for t in r["trials"]); assert r["sample_count"]==len(r["samples"])==(1439 if r["selected_degrees"]["Emma"] else 0); assert not r["samples"] or [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(x["cross_pair_checks"]==464 and x["protected_mesh_pass"]==(not x["protected_differences"]) and (not x["pass"] or x["protected_mesh_pass"]) for x in r["samples"]+[y for t in r["trials"] for y in t["rows"]]+[t["row"] for t in r["attachment_reproduction"]]); assert r["full_trial_pass"]==bool(r["selected_degrees"]["Emma"] and len(r["samples"])==1439 and all(x["pass"] for x in r["samples"])); assert r["image_count"]==len(r["images"])==(8 if r["full_trial_pass"] else 0); assert all(hashlib.sha256((Path("output")/x["file"]).read_bytes()).hexdigest()==x["sha256"] and (Path("output")/x["file"]).stat().st_size==x["bytes"] for x in r["images"]); assert not any(r[k] for k in ("candidate_saved","ready_for_render","visual_acceptance","motion_naturalness_approved","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived"))'
+          echo '6f0d01deafe799105aebbb0afc88e23eaf98dcf742cba92e36b8c89ff04b74f9  grounded/trio-stage-grounded-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-arm-attachment-trial
+          path: output/
+          if-no-files-found: warn
