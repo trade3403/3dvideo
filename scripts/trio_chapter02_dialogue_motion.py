@@ -331,7 +331,12 @@ def channel_name(p):
 paths={r:upper[r].path_from_id(channel_name(upper[r])) for r in roles}
 modes={r:upper[r].rotation_mode for r in roles}
 def curves(r):
-    ad=rigs[r].animation_data;assert ad and ad.action and ad.action_slot
+    ad=rigs[r].animation_data
+    if ad is None or ad.action is None:
+        # A static armature legitimately has no action yet. Blender's
+        # keyframe_insert creates the action/slot when the first key is added.
+        return []
+    assert ad.action_slot is not None,(r,"existing action without bound slot")
     result=[]
     for layer in ad.action.layers:
         for strip in layer.strips:
@@ -349,11 +354,23 @@ def curve_snapshot(r):
           "keys":[(tuple(k.co),tuple(k.handle_left),tuple(k.handle_right),k.handle_left_type,k.handle_right_type,k.interpolation) for k in fc.keyframe_points],
           "modifiers":[x.type for x in fc.modifiers]}
     return out
+def non_action_signature(r):
+    ad=rigs[r].animation_data
+    if ad is None:return {"drivers":[],"nla":[]}
+    return {"drivers":[(fc.data_path,fc.array_index,fc.mute,fc.driver.type,fc.driver.expression,
+                         [(v.name,v.type,[(t.id.name_full if t.id else None,t.data_path,t.bone_target,t.transform_type,t.transform_space) for t in v.targets]) for v in fc.driver.variables]) for fc in ad.drivers],
+            "nla":[(track.name,track.mute,[(strip.name,strip.action.name_full if strip.action else None,float(strip.frame_start),float(strip.frame_end)) for strip in track.strips]) for track in ad.nla_tracks]}
+report["source_animation_state"]={}
 for r in roles:
-    assert curves(r) and not any(fc.data_path==paths[r] for fc in curves(r)),(r,"target already animated")
-    assert not any(fc.data_path==paths[r] for fc in rigs[r].animation_data.drivers)
-    assert not any(not x.mute for x in rigs[r].animation_data.nla_tracks)
+    ad=rigs[r].animation_data
+    assert not any(fc.data_path==paths[r] for fc in curves(r)),(r,"target already animated")
+    if ad is not None:
+        assert not any(fc.data_path==paths[r] for fc in ad.drivers)
+        assert not any(not x.mute for x in ad.nla_tracks)
+    report["source_animation_state"][r]={"has_animation_data":ad is not None,"action":ad.action.name_full if ad and ad.action else None,"slot":ad.action_slot.identifier if ad and ad.action_slot else None,"curve_count":len(curves(r))}
+original_non_action={r:non_action_signature(r) for r in roles}
 original_curves={r:curve_snapshot(r) for r in roles}
+save()
 report["original_curve_counts"]={r:len(original_curves[r]) for r in roles}
 report["new_channel_paths"]=paths
 # Replay all temporary poses and compare the original numerical and boolean
@@ -380,7 +397,8 @@ try:
             setattr(p,channel,row["rotation_channels"][r])
             assert p.keyframe_insert(data_path=channel,frame=row["frame"],group=p.name)
 finally:prefs.keyframe_new_interpolation_type=previous_interp
-# keyframe_insert establishes only the new channels in the existing slot.
+# keyframe_insert establishes only the new channels in the existing slot,
+# or creates an action and slot for an originally static armature.
 # Inspect what Blender inserted, then write their exact recorded float32
 # coordinates and interpolation explicitly; do not touch original curves.
 report["initial_key_mismatches"]=[]
@@ -415,6 +433,12 @@ def verify_curves():
     for r in roles:
         assert upper[r].rotation_mode==modes[r]
         assert curve_snapshot(r)==original_curves[r],(r,"original animation curves changed")
+        assert non_action_signature(r)==original_non_action[r],(r,"original drivers or NLA changed")
+        ad=rigs[r].animation_data
+        assert ad and ad.action and ad.action_slot
+        original=report["source_animation_state"][r]
+        if original["action"] is not None:
+            assert ad.action.name_full==original["action"] and ad.action_slot.identifier==original["slot"],(r,"original action replaced")
         fc=[x for x in curves(r) if x.data_path==paths[r]]
         n=len(report["samples"][0]["rotation_channels"][r])
         assert len(fc)==n and sorted(x.array_index for x in fc)==list(range(n))
