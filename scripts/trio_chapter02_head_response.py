@@ -276,19 +276,19 @@ for r in roles:
         for value in (.75,.5,.25):
             front={j for i in front for j in adj[i]}-set(weights)
             weights.update({j:value for j in front})
-        group=o.vertex_groups.new(name="DialogueHeadClearanceMask")
+        clearance_group=o.vertex_groups.new(name="DialogueHeadClearanceMask")
         for value in (1.,.75,.5,.25):
             idx=sorted(i for i,v in weights.items() if v==value)
-            if idx:group.add(idx,value,"REPLACE")
+            if idx:clearance_group.add(idx,value,"REPLACE")
         mod=o.modifiers.new(name="DialogueHeadClearance",type="DISPLACE")
         mod.direction="NORMAL";mod.mid_level=0.;mod.strength=0.
-        mod.vertex_group=group.name;mod.show_viewport=False;mod.show_render=False
+        mod.vertex_group=clearance_group.name;mod.show_viewport=False;mod.show_render=False
         correctives[n]=mod
         mask=np.zeros(len(o.data.vertices),dtype=bool);mask[list(weights)]=True
         corrective_masks[n]=mask
         report["attachment_correctives"][n]={"role":r,"seed_vertices":len(seeds),"affected_vertices":len(weights),
             "mask_sha256":hashlib.sha256(mask.tobytes()).hexdigest(),"weights_sha256":state_hash(sorted(weights.items())),
-            "modifier":mod.name,"group":group.name}
+            "modifier":mod.name,"group":clearance_group.name}
 def set_corrective(n,strength,enabled):
     mod=correctives[n];mod.strength=float(strength)
     mod.show_viewport=mod.show_render=bool(enabled and strength!=0.)
