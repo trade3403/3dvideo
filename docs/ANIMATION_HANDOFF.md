@@ -15,6 +15,10 @@
 
 CI纪律不变：成功实际核验产物，运行中仅查询不重复触发，失败先修复重测。每轮记录Git、CI、报告和限制；只修改指定研发分支，不修改main或其他仓库。未获人工批准不发布。
 
+## 第四十八轮修复：FFmpeg依赖遗漏（2026-12-16）
+- Run 49573185924/job 152643994159 failure。真实日志显示原1439采样、候选1439采样、保存blend、1439重载及连续288帧全部执行至末尾，随后脚本487行 subprocess.run(ffmpeg) 抛出 FileNotFoundError [Errno 2]；未完成音视频合成或最终报告门禁。失败部分产物 16902271874 /53658528 bytes，GitHub记录ZIP SHA256 4ae1af64c6368c1ce73fd6fae720e6fc4d1da7511f78beffc1b9a412dca009fd，日志确认3文件上传；未独立下载核验，渲染PNG不在上传路径，不能直接合成原帧。不得将失败CI视作完整验收。
+- 仅修复 .github/workflows/trio-chapter02-grounded-preview.yml：Blender准备后、长时间回归渲染前安装FFmpeg并检查ffmpeg/ffprobe，实际试编码H264/AAC及解码，并从Blender Python子进程检查两个命令。保留原完整几何、重载、288帧、音频及最终门禁，完整重新测试；未改变动作/渲染脚本、角色、阈值或首章。接手先查本次修复push CI；成功实际核验blend/report/MP4/WAV后推进自然动作，运行中不重复触发，失败继续修复。
+
 ## 三角色对白专项 / 第四十八轮：第二章接地场景持久化及连续有声预览（2026-12-15）
 - 第47轮 Run 49565500333/job 152616471543 success，实际下载 artifact 16896325315 /4058113 bytes，ZIP SHA256 b527b9548c4a11571301c365787319d80da1724d787f1a05830d34606276ac9a，9文件CRC通过；report SHA256 18899db4fedbfad059b2635882cd4ace2e13dc7befbadaf9400e6710a0cfe145。独立核对1439连续采样、667696跨角色对、环境/三类口腔/34牙部件交叉等均0，最大平移误差5.722045898493011e-7 m，牙列冻结边比变化0。实际选Pip左移.15m（更大候选未过构图），Alex/Emma/Pip实际双侧净空约.001m，Alex-Emma/Emma-Pip最小X间距.060021/.822056m，宽景/Pip最小边距.090000/.091992，Pip人类maxX=-.011908，两个镜头195/195底部地板顶面射线。8张960×540 PNG实际解码、逐张SHA/字节/帧镜头验证并查看拼图，宽景/Pip底部暗比全0，Emma基本接地，真人姿态僵硬、目光朝前、Pip仍有较大距离，非最终视觉批准；未保存blend、未生成视频。
 - 新增 scripts/trio_chapter02_grounded_preview.py 与 .github/workflows/trio-chapter02-grounded-preview.yml。固定第47/46/45/44/41轮及第二章原WAV/时间轴/report和实际SHA；完整重现已验收1439候选哈希与原几何门禁，持久化trio-chapter02-grounded.blend后精确1439重载，另渲染连续1–288帧（12秒、24fps、480×270 CPU Cycles8样本），覆盖三位说话者，逐帧验证实际render_pre相机与候选哈希，独立原始PCM 288000样本、H264/AAC、ffprobe帧率/帧数/时长及全解码、音频相关性>.95。预览为自然动作前的低成本动态基线，不是高质量样片；无音素/听审/动作/最终视觉/生产批准。旧碰撞/牙列/接地/取景门禁不变，旧刚性及连续碰撞不批准。未本地Blender实测；12秒和渲染参数为工程选择。

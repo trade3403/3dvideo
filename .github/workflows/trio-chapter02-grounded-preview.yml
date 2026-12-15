@@ -19,6 +19,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m py_compile scripts/trio_chapter02_grounded_preview.py
       - uses: ./.github/actions/cached-mpfb
+      - name: Install and preflight FFmpeg before expensive render
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=480x270:r=24:d=1 -f lavfi -i sine=frequency=440:sample_rate=24000:duration=1 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 24000 -ac 1 -shortest "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffprobe -v error -show_streams "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffmpeg -v error -xerror -i "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4" -f null -
+          blender -b --python-exit-code 1 --python-expr 'import subprocess; subprocess.run(["ffmpeg","-version"],check=True); subprocess.run(["ffprobe","-version"],check=True)'
       - name: Verify frozen scene and accepted camera diagnostic
         env:
           GH_TOKEN: ${{ github.token }}
