@@ -1,0 +1,54 @@
+name: Trio chapter two rigid teeth and half-frame diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-rigid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-rigid-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_rigid.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify second chapter facial candidate and dialogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16860427656 4df8d8360c775de83f3496b47c981366398e38ce6b415d9d7b0ff3884bf1af0b previous
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo '264e254a6c2cff95213f98ca4ccb1ba3a7bda6e6e7a816f14b73784642ca3a77  previous/story30-face-diagnostic.blend' | sha256sum -c
+          echo 'd75feb4aeb63293fd794151aab65245b3ef2d56981909e313cfc2183ce2c1788  previous/report.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Fit chapter two rigid teeth and verify all reloaded samples
+        run: |
+          blender -b previous/story30-face-diagnostic.blend --python-exit-code 1 --python scripts/story30_rigid.py
+          test -s output/story30-rigid-diagnostic.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and len(r["samples"])==1439 and r["rigid_gate_pass"] and r["cross_gate_pass"] and len(r["reload_checks"])==1439 and not r["ready_for_render"] and r["source_oral_gate_pass"] and r["story_id"]=="small_steps_trio_060_part2" and r["human_only_diagnostic"] and not r["robot_integrated"] and not r["director_timeline_rewritten"] and isinstance(r["oral_gate_pass"],bool) and r["protected_scene_checks"]==1439 and r["historical_oral_peak_limits"]=={"Alex":[0,389,0],"Emma":[57,387,0]}; assert r["source_half_samples_reproduced"]==719 and r["source_half_violations"]==[[32.5,"Alex",[0,399,0]],[520.5,"Emma",[40,394,0]]] and r["reload_checks"]==[1+i*.5 for i in range(1439)]; assert all(v["islands"]==33 and v["explicit_linear_keys"]>0 for v in r["roles"].values()) and isinstance(r["raw_oral_zero_pass"],bool) and r["oral_gate_pass"]==(not r["remaining_historical_violations"]); assert not any(r[k] for k in ("visual_acceptance","phoneme_sync_verified","motion_naturalness_approved","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived"))'
+          echo '264e254a6c2cff95213f98ca4ccb1ba3a7bda6e6e7a816f14b73784642ca3a77  previous/story30-face-diagnostic.blend' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-rigid-diagnostic
+          path: output/
+          if-no-files-found: warn
