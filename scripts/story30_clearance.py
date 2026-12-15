@@ -31,7 +31,8 @@ assert source["historical_oral_peak_limits"]==limits
 targets={(int(x["frame"]*2),r) for x in source["samples"] for r in roles
          if any(a>b for a,b in zip(x["oral_after"][r],limits[r]))}
 chapter02=timeline["story_id"]=="begin_again_060_part2"
-trio=timeline["story_id"]=="small_steps_trio_030"
+trio2=timeline["story_id"]=="small_steps_trio_060_part2"
+trio=timeline["story_id"] in ("small_steps_trio_030","small_steps_trio_060_part2")
 if trio:
     assert source["story_id"]==timeline["story_id"] and source["human_only_diagnostic"]
     assert source["source_oral_gate_pass"] and not source["source_violation_diagnostic_opt_in"]
@@ -43,6 +44,10 @@ if trio:
               (295,"Emma"):[44,388,0],(303,"Emma"):[40,392,0],
               (805,"Alex"):[0,391,0],(813,"Alex"):[0,395,0],
               (1061,"Emma"):[44,388,0],(1069,"Emma"):[40,396,0]}
+    if trio2:
+        assert source["source_half_samples_reproduced"]==719 and len(source["reload_checks"])==1439 and not source["raw_oral_zero_pass"]
+        expected={(65,"Alex"):[0,397,0],(1041,"Emma"):[40,394,0]}
+        assert source["remaining_historical_violations"]==[{"frame":32.5,"role":"Alex","counts":[0,397,0]},{"frame":520.5,"role":"Emma","counts":[40,394,0]}]
     assert targets==set(expected),targets
     assert all(source["samples"][t-2]["oral_after"][r]==counts for (t,r),counts in expected.items())
     tooth_targets=set()
@@ -65,6 +70,8 @@ if trio:
                    "source_timeline_sha256":source["source_timeline_sha256"],
                    "source_audio_sha256":source["source_audio_sha256"],
                    "source_blend_sha256":source["candidate_blend_sha256"]})
+if trio2:
+    report.update(raw_oral_zero_pass=False,original_rigidity_gate_pass=False,original_zero_overlap_gate_waived=False,new_asset_accepted=False,motion_naturalness_approved=False,explicit_linear_corrections=[],exact_reloaded_state_matches=0)
 def save():
     (out/"report.json").write_text(json.dumps(report,indent=2))
 save()
@@ -281,6 +288,19 @@ try:
         # half frames. Default linear interpolation is set above.
         for f,v in ((tick/2-.5,0.),(tick/2,1.),(tick/2+.5,0.)):
             k.value=v;k.keyframe_insert("value",frame=f,group="Sparse clearance")
+        if trio2:
+            ad=keys.animation_data;assert ad and ad.action and ad.action_slot
+            path=k.path_from_id("value");fc=[]
+            for layer in ad.action.layers:
+                for strip in layer.strips:
+                    if strip.type=="KEYFRAME":
+                        bag=strip.channelbag(ad.action_slot)
+                        if bag:fc.extend(c for c in bag.fcurves if c.data_path==path)
+            assert len(fc)==1 and len(fc[0].keyframe_points)==3
+            for point in fc[0].keyframe_points:point.interpolation="LINEAR"
+            fc[0].update()
+            assert [(float(q.co.x),float(q.co.y),q.interpolation) for q in fc[0].keyframe_points]==[(tick/2-.5,0.,"LINEAR"),(tick/2,1.,"LINEAR"),(tick/2+.5,0.,"LINEAR")]
+            report["explicit_linear_corrections"].append({"role":r,"frame":tick/2,"path":path,"keys":3})
         update(tick)
         assert abs(float(k.value)-1)<1e-6
         print("STORY_TONGUE_CORRECTION",json.dumps(audit),flush=True)
@@ -329,6 +349,8 @@ for tick in range(2,1441):
             if (tick,r) not in tooth_targets:assert oc[r]==old["oral"][r],(tick,r,oc[r],old["oral"][r])
         assert all(a<=min(b,l) for a,b,l in zip(oc[r],old["oral"][r],limits[r])),(tick,r,oc[r],old["oral"][r])
         peaks[r]=np.maximum(peaks[r],oc[r]);totals[r]+=oc[r]
+    if trio2:
+        row["oral_mesh_hashes"]={r:{"tongue":signature(tg[r]),"teeth":signature(dg[r])} for r in roles}
     report["samples"].append(row)
     if tick%120==0:save();print("STORY_TONGUE_CHECK",tick/2,flush=True)
 assert len(report["samples"])==1439
@@ -343,7 +365,13 @@ bpy.ops.wm.save_as_mainfile(filepath=str(out/"story30-clearance-candidate.blend"
 bpy.ops.wm.open_mainfile(filepath=str(out/"story30-clearance-candidate.blend"))
 s=bpy.context.scene
 reload=[]
-for tick in sorted({2,1440}|{t+i for t,r in targets for i in (-1,0,1)}):
+if trio2:
+    bodies={r:bpy.data.objects[r] for r in roles}
+    teeth={r:bpy.data.objects[r+".story_teeth_rigid"] for r in roles}
+    tongue={r:bpy.data.objects[r+".story_tongue"] for r in roles}
+    visible=[o for o in s.objects if o.type=="MESH" and not o.hide_render and o.name.startswith(roles)]
+    assert len(visible)==16
+for tick in (range(2,1441) if trio2 else sorted({2,1440}|{t+i for t,r in targets for i in (-1,0,1)})):
     update(tick);expected=report["samples"][tick-2]
     assert s.camera.name==expected["camera"]
     for r in roles:
@@ -352,11 +380,21 @@ for tick in sorted({2,1440}|{t+i for t,r in targets for i in (-1,0,1)}):
         assert c==expected["oral_after"][r],(tick,r,c,expected["oral_after"][r])
         e=edges[r];v=valid[r];l=np.linalg.norm(t[0][e[:,0]]-t[0][e[:,1]],axis=1)
         assert float(np.abs(l[v]/lengths[r][v]-1).max())<.005
+    if trio2:
+        gs,tg,dg,cs,oc,protected,ex=sample()
+        assert cs==expected["contacts"] and oc==expected["oral_after"] and protected==base[tick]["protected"] and ex==base[tick]["expressions"]
+        assert all(tg[r][3]==topology[r] and dg[r][3]==tooth_topology[r] for r in roles)
+        assert {r:{"tongue":signature(tg[r]),"teeth":signature(dg[r])} for r in roles}==expected["oral_mesh_hashes"]
+        report["exact_reloaded_state_matches"]+=1
+        if tick%240==0:save();print("TRIO_CHAPTER2_CLEARANCE_RELOAD",tick/2,flush=True)
     reload.append(tick/2)
 report["reload_checks"]=reload
+if trio2:
+    assert len(reload)==report["exact_reloaded_state_matches"]==1439
+    report["raw_oral_zero_pass"]=all(not np.any(peaks[r]) for r in roles)
 report["limitations"]="Sparse bounded 0.002 scene unit tongue translations/scaling and optional single integer whole rigid-tooth translation. Non-target sampled geometry and contacts protected; not an anatomical oral controller, continuous collision or phoneme/visual acceptance. Frozen body remains; no complete render permission."
 if trio:
     report["candidate_blend_sha256"]=hashlib.sha256((out/"story30-clearance-candidate.blend").read_bytes()).hexdigest()
-    report["limitations"]+=" Human-only trio candidate: eight measured half-frame tongue corrections only; no signed gap or inter-tooth collision clearance, no Pip or final trio cameras."
+    report["limitations"]+=(" Human-only chapter two candidate: two measured half-frame tongue corrections only; all 1439 samples reloaded." if trio2 else " Human-only trio candidate: eight measured half-frame tongue corrections only;")+" No signed gap or inter-tooth collision clearance, no Pip or final trio cameras."
 report["diagnostic_pass"]=True;save()
 print("STORY_TONGUE_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
