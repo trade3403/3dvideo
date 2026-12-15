@@ -1,0 +1,44 @@
+{
+  "id": "small_steps_trio_060_part2",
+  "language": "en",
+  "scene": "trio_studio",
+  "fps": 24,
+  "slot_seconds": 5,
+  "roles": {
+    "Alex": "am_michael",
+    "Emma": "af_heart",
+    "Pip": "am_adam"
+  },
+  "lines": [
+    {
+      "role": "Alex",
+      "text": "What if I forget a word?",
+      "beat": "ask_for_help"
+    },
+    {
+      "role": "Emma",
+      "text": "Ask politely for a little help.",
+      "beat": "encourage"
+    },
+    {
+      "role": "Pip",
+      "text": "Say: Could you help me, please?",
+      "beat": "demonstrate"
+    },
+    {
+      "role": "Alex",
+      "text": "Could you help me, please?",
+      "beat": "practice"
+    },
+    {
+      "role": "Emma",
+      "text": "Of course. What do you need?",
+      "beat": "respond"
+    },
+    {
+      "role": "Pip",
+      "text": "Great! Asking questions helps us learn.",
+      "beat": "reinforce"
+    }
+  ]
+}
