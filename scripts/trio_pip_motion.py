@@ -18,7 +18,13 @@ assert src["diagnostic_pass"] and src["sampled_robot_nonattachment_gate_pass"] a
 assert src["sample_count"]==287 and src["elbow_repair"]["selected_cap_degrees"]==55
 assert ar["diagnostic_pass"] and ar["exact_pcm_verified"]
 assert sha(story/"timeline.json")==ar["timeline_sha256"] and sha(story/"dialogue.wav")==ar["audio_sha256"]
-assert (t["story_id"],t["frames"],t["fps"],t["sample_rate"])==("small_steps_trio_030",720,24,24000)
+chapter2=t["story_id"]=="small_steps_trio_060_part2"
+assert t["story_id"] in ("small_steps_trio_030","small_steps_trio_060_part2")
+assert (t["frames"],t["fps"],t["sample_rate"])==(720,24,24000)
+assert ar["story_id"]==t["story_id"]
+if chapter2:
+    assert ar["robot_open_frames"]==66 and ar["robot_wrong_speaker_open_frames"]==0
+    assert [(l["start"],l["end"]) for l in t["lines"] if l["role"]=="Pip"]==[(253,305),(613,684)]
 assert [l["role"] for l in t["lines"]]==["Alex","Emma","Pip"]*2 and len(t["cues"])==720
 with wave.open(str(story/"dialogue.wav"),"rb") as w:
     assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes())==(1,2,24000,720000)
@@ -34,8 +40,8 @@ for i,c in enumerate(t["cues"],1):
     assert c["frame"]==i and c["line"]==idx and c["speaker"]==role and c["robot_state"]==expected,(i,idx,role,expected,c)
     assert abs(c["rms"]-rms[i-1])<1e-10,(i,"PCM RMS mismatch")
 state_counts={state:sum(c["robot_state"]==state for c in t["cues"]) for state in ("neutral","open","smile")}
-assert state_counts=={"neutral":609,"open":69,"smile":42}
-assert [c["frame"] for c in t["cues"] if c["robot_state"]=="smile"]==list(range(675,717))
+assert state_counts==({"neutral":622,"open":66,"smile":32} if chapter2 else {"neutral":609,"open":69,"smile":42})
+assert [c["frame"] for c in t["cues"] if c["robot_state"]=="smile"]==list(range(685 if chapter2 else 675,717))
 assert all(c["speaker"] is None for c in t["cues"] if c["robot_state"]=="smile")
 print("TRIO_PIP_AUDIO_VERIFIED",json.dumps(state_counts),flush=True)
 s=bpy.context.scene
@@ -144,6 +150,8 @@ report={"diagnostic_pass":False,"ready_for_render":False,"human_dialogue_integra
  "audio_sha256":ar["audio_sha256"],"motion_windows":[list(x) for x in zip(starts,ends)],
  "source_action_signatures":{n:v[2] for n,v in source_actions.items()},"samples":[],
  "attachment_allowlist":src["attachment_allowlist"]}
+if chapter2:
+    report.update({"source_audio_report_sha256":sha(story/"report.json"),"pcm_rms_verified":True,"original_rigidity_gate_pass":False,"original_zero_overlap_gate_waived":False,"new_asset_accepted":False,"motion_naturalness_approved":False,"continuous_collision_verified":False,"pip_speech_intervals":[[l["start"],l["end"]] for l in t["lines"] if l["role"]=="Pip"]})
 def save():(out/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False))
 save()
 cache={}
@@ -202,10 +210,13 @@ cache.clear()
 for tick in range(2,1441):
     actual=verify(tick,robot,fixture,env)
     assert actual==report["samples"][tick-2],(tick,"reload mismatch")
-report.update({"diagnostic_pass":True,"sample_count":1439,"reload_checks":1439,"open_frames":69,
+report.update({"diagnostic_pass":True,"sample_count":1439,"reload_checks":1439,"open_frames":state_counts["open"],
  "wrong_speaker_open_frames":0,"state_counts":state_counts,"max_matrix_drift":max(x["matrix_drift"] for x in report["samples"]),
  "nonattachment_gate_pass":True,"static_fixture_gate_pass":True,"blend_sha256":sha(blend),
  "limitations":"Two native-speed 144-frame motion cycles aligned around Pip turns; repeated motion, energy-only mouth states, old static human fixture, fixed Pip camera. Not integrated with moving humans, no final trio cameras, no continuous collision or listening/visual/phoneme acceptance. Human tooth clearance remains unresolved; no render permission."})
+if chapter2:
+    assert sha(story/"report.json")==report["source_audio_report_sha256"]
+    report["limitations"]+=" Chapter two mouth states recomputed from its own verified PCM; source mechanical windows reused at native speed, not claimed as new choreography. Old human fixture only; no claim that the chapter-two clearance candidate is integrated."
 assert sha(prior)==report["source_blend_sha256"] and sha(story/"timeline.json")==report["timeline_sha256"] and sha(story/"dialogue.wav")==report["audio_sha256"]
 save()
 print("TRIO_PIP_MOTION_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
