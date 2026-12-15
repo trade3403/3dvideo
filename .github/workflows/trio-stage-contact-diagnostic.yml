@@ -1,0 +1,55 @@
+name: Trio stage placement and grounding diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-stage-contact-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-stage-contact-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_stage_contact_diagnostic.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen scene and accepted camera diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16824005844 335dafabde4fe2a0d9a352667462e4007be36452a35705e3fefc494a07e5a3a0 ivory
+          fetch 16813039159 27b9775121d11b3611730ec85e178e67a3780ccacfb4b261eb2c48d1a1aacd4d bake
+          fetch 16826158646 8177f6e2c8eac4b67aadd863f5a0634a72e85f372f07999cb00867cbefb62d9b preview
+          echo 'a753b18a905b4ba983f0a1125a0b5927e7f90db75967e3d06973870ca0ee813e  preview/report.json' | sha256sum -c
+          fetch 16760296447 ac853a39fb1b1228ab9cc0a82cb65d83c59049352f7010aa4d77e8a9f0a02bb4 story
+          echo 'c2d1ef9c802f42d01ca6acc271ac71b829d7529c307b7f167fe3ee57280a08dd  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+          echo '4f84133d0e4af8291475178cafce0b83546913f6f4e196abbe866aa9e79c8c62  ivory/report.json' | sha256sum -c
+          echo '9003b2694f79548ec988d0b1773c8f5fc8a4555c40224c5a5579b1707025e85b  bake/report.json' | sha256sum -c
+          echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
+          echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+          fetch 16830739270 8f384caf60bf513fd747ccfe651fb00910a04c6a855289409579412ef911e411 camera_review
+          echo '620bf14ee533d2f70be7202b83089e39499a7155159522bbe886ceaae366e223  camera_review/report.json' | sha256sum -c
+      - name: Measure actor contact and conservative spacing over all samples
+        run: |
+          blender -b ivory/trio-ivory-dental-diagnostic.blend --python-exit-code 1 --python scripts/trio_stage_contact_diagnostic.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==r["exact_frozen_state_matches"]==len(r["samples"])==1439; assert [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(set(x["actors"])=={"Alex","Emma","Pip"} for x in r["samples"]); assert len(r["spacing_trials"])==9 and len(r["summary"])==3; assert not any(r[k] for k in ("ready_for_render","visual_acceptance","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived","candidate_saved"))'
+          echo 'c2d1ef9c802f42d01ca6acc271ac71b829d7529c307b7f167fe3ee57280a08dd  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-stage-contact-diagnostic
+          path: output/
+          if-no-files-found: warn
