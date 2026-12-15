@@ -209,10 +209,26 @@ for tick in range(2,1441):
     report["samples"].append(row)
     if tick%240==0:save();print("TRIO_CAMERA_GATE",tick/2,flush=True)
 assert material_signature()==material_before
-s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=32;s.cycles.use_denoising=True
-s.cycles.seed=173;s.cycles.use_animated_seed=False
-s.render.resolution_x=960;s.render.resolution_y=540;s.render.resolution_percentage=100
-s.render.image_settings.file_format="PNG";s.render.image_settings.color_mode="RGB";s.render.image_settings.color_depth="8";s.render.film_transparent=False
+def configure_render():
+    s.render.engine="CYCLES";s.cycles.device="CPU";s.cycles.samples=32;s.cycles.use_denoising=True
+    s.cycles.seed=173;s.cycles.use_animated_seed=False
+    s.render.resolution_x=960;s.render.resolution_y=540;s.render.resolution_percentage=100
+    s.render.image_settings.file_format="PNG";s.render.image_settings.color_mode="RGB";s.render.image_settings.color_depth="8";s.render.film_transparent=False
+def reopen_frozen():
+    # Assigning matrix_world decomposes into transform channels and can
+    # round the original values. Reload immutable source instead of
+    # attempting a floating-point matrix round trip.
+    global s,old,new,cams
+    assert sha(source)==report["source_blend_sha256"]
+    bpy.ops.wm.open_mainfile(filepath=str(source.resolve()))
+    s=bpy.context.scene
+    old={r:bpy.data.objects[r+".story_teeth_rigid"] for r in roles}
+    new={r:bpy.data.objects[bake["roles"][r]["mesh_name"]] for r in roles}
+    cams={n:bpy.data.objects[n] for n in camera_names}
+    assert material_signature()==material_before
+    assert state_hash(full_state(2))==ivory["samples"][0]["scene_hash"]
+reopen_frozen()
+configure_render()
 def still(f,n,mode):
     state=full_state(2*f);assert protected(state)==baseline[2*f-2] and s.camera.name==n
     path=out/f"{n.split('.')[-1]}-{f:03d}-{mode}.png";s.render.filepath=str(path)
@@ -228,24 +244,39 @@ def still(f,n,mode):
     finally:bpy.data.images.remove(im)
     assert protected(full_state(2*f))==baseline[2*f-2]
     return info
-for n,fs in ((targets[0],(1,247)),(targets[1],(281,622))):
-    x=selected[n]
-    if x is None:continue
-    for f in fs:
-        apply(n,report["cameras"][n]["trials"][0]["camera"]);a=still(f,n,"original")
-        apply(n,x["camera"]);b=still(f,n,"pitched")
-        report["images"].append({"frame":f,"camera":n,"original":a,"pitched":b})
-        save()
-for n in targets:
-    apply(n,report["cameras"][n]["trials"][0]["camera"])
-# Restore exact original matrices/scale; no blend is written.
-for n in targets:
-    cams[n].matrix_world=original[n][0];cams[n].data.ortho_scale=original[n][1]
-assert state_hash(full_state(2))==ivory["samples"][0]["scene_hash"]
+review_cases=[(n,f) for n,fs in ((targets[0],(1,247)),(targets[1],(281,622))) if selected[n] is not None for f in fs]
+# All originals are rendered directly from the reopened untouched source.
+# Match the entire original hash, not merely the protected subset.
+for n,f in review_cases:
+    assert state_hash(full_state(2*f))==ivory["samples"][2*f-2]["scene_hash"]
+    a=still(f,n,"original")
+    assert state_hash(full_state(2*f))==ivory["samples"][2*f-2]["scene_hash"]
+    report["images"].append({"frame":f,"camera":n,"original":a,"original_frozen_state_match":True})
+    save()
+for n,x in selected.items():
+    if x is not None:apply(n,x["camera"])
+for row in report["images"]:
+    n,f=row["camera"],row["frame"];state=full_state(2*f)
+    assert protected(state)==baseline[2*f-2]
+    c=config(cams[n]);x=selected[n]
+    assert np.allclose(c["matrix"],x["camera"]["matrix"],rtol=0,atol=1e-5) and abs(c["ortho_scale"]-x["camera"]["ortho_scale"])<1e-5
+    assert gate(n,c,*boxes(state))["pass"]
+    row["pitched"]=still(f,n,"pitched")
+    save()
+# No save to disk: reopen the original and compare all exact sample hashes.
+reopen_frozen()
+restored=0
+for tick in range(2,1441):
+    assert state_hash(full_state(tick))==ivory["samples"][tick-2]["scene_hash"],(tick,"reopened frozen state mismatch")
+    restored+=1
+    if tick%240==0:print("TRIO_CAMERA_SOURCE_REOPEN",tick/2,flush=True)
+assert restored==1439 and material_signature()==material_before
+report["source_reopen_exact_state_matches"]=restored
+report["original_frozen_render_checks"]=len(review_cases)
 assert sha(source)==report["source_blend_sha256"] and sha("story/timeline.json")==report["timeline_sha256"] and sha("story/dialogue.wav")==report["audio_sha256"]
 assert len(report["samples"])==1439 and len(list(out.glob("*.png")))==2*len(report["images"])
 report.update({"diagnostic_pass":True,"sample_count":1439,"protected_state_matches":1439,"image_count":2*len(report["images"]),
  "selected_camera_count":sum(x is not None for x in selected.values()),
- "limitations":"Camera-only comparison, fixed downward pitches 4/8/12 degrees and conservative full-actor fit. Environment-only bottom rays identify floor top versus side/backdrop, not shaded image or visual approval. Selected views require conservative sampled framing and Pip isolation, exact protected mesh/light/human-camera hashes. No new actor placement, no changes to collision geometry, no new collision computation, no continuous proof. No saved blend or full video; actual still review needed, visual/asset/production gates remain false."})
+ "limitations":"Camera-only comparison, fixed downward pitches 4/8/12 degrees and conservative full-actor fit. Environment-only bottom rays identify floor top versus side/backdrop, not shaded image or visual approval. Selected views require conservative sampled framing and Pip isolation, exact protected mesh/light/human-camera hashes. No new actor placement, no changes to collision geometry, no new collision computation, no continuous proof. Original stills rendered from freshly reopened frozen scene with full hash checks; final source reload all 1439 exact hashes. No saved blend or full video; actual still review needed, visual/asset/production gates remain false."})
 save()
 print("TRIO_CAMERA_FLOOR_RESULT",json.dumps({k:v for k,v in report.items() if k!="samples"}),flush=True)
