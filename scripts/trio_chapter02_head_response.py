@@ -291,10 +291,10 @@ for r in roles:
             "modifier":mod.name,"group":clearance_group.name}
 def set_corrective(n,strength,enabled):
     mod=correctives[n];mod.strength=float(strength)
-    mod.show_viewport=mod.show_render=bool(enabled and strength!=0.)
+    mod.show_viewport=mod.show_render=bool(enabled)
 def enable_correctives(enabled):
     for n,mod in correctives.items():
-        mod.show_viewport=mod.show_render=bool(enabled and mod.strength!=0.)
+        mod.show_viewport=mod.show_render=bool(enabled)
     bpy.context.view_layer.update()
 def correction_metrics(n,uncorrected,topology):
     q=vertices_cache[n];mask=corrective_masks[n]
@@ -455,6 +455,19 @@ def base(tick):
     assert state_hash(st)==grounded["samples"][tick-2]["candidate_hash"],(tick,"frozen drift")
     assert all(np.array_equal(weight_mask(r),masks[r]) for r in roles)
     return st,{n:vertices_cache[n] for n in mesh_names},{n:triangles_cache[n] for n in mesh_names},dict(polygon_cache),own_counts(),expr(),head_mats(),lower_rotations(),dict(oral_local_cache),dict(oral_matrix_cache),dict(oral_precise_cache)
+def clearance_value(n,tick,profile):
+    # Smooth pulse coupled to the actual requested nod/yaw; zero at rest.
+    # Search independent coefficients for the two motion components.
+    nod,yaw=envelope(group(n),tick/2)
+    a,b,kind=profile
+    if kind=="combined":
+        return a*max(nod,abs(yaw))
+    if kind=="nod":return a*nod
+    if kind=="yaw":return a*abs(yaw)
+    if kind=="signed_yaw":return a*yaw
+    if kind=="split":return a*nod+b*abs(yaw)
+    raise AssertionError(kind)
+
 def assess(tick,amps,baseline):
     st,vertices0,triangles0,polygons0,own0,face0,head0,lower0,local0,mat0,precise0=baseline
     oldrot={r:rotation_channel(upper[r]) for r in roles}
@@ -467,9 +480,11 @@ def assess(tick,amps,baseline):
         posed={}
         for n in correctives:
             geom(bpy.data.objects[n]);posed[n]=(vertices_cache[n],triangles_cache[n])
+        for n,profile in profiles.items():set_corrective(n,clearance_value(n,tick,profile),True)
         enable_correctives(True)
         after=full_state(tick,advance=False)
         correction={n:correction_metrics(n,*posed[n]) for n in correctives}
+        for n in correctives:correction[n]["strength_m_local"]=float(correctives[n].strength)
         correction_pass=all(v["max_m"]<=.004 and v["outside_mask_m"]<1e-6 for v in correction.values())
         assert all(st[k]==after[k] for k in ("cameras","lights","visible","camera"))
         assert expr()==face0 and lower_rotations()==lower0 and material_signature()==material_before
@@ -564,9 +579,18 @@ for line in t["lines"]:
 # changes the body or other attachments. Keep only candidates that never
 # exceed the frozen matching-frame body/attachment overlap count.
 screen.update(range(2,1441,48));screen.add(62)
-offsets=(0.,.0005,-.0005,.001,-.001,.0015,-.0015,.002,-.002,.003,-.003,.004,-.004)
+offsets=(.00025,-.00025,.0005,-.0005,.001,-.001,.0015,-.0015,.002,-.002,.003,-.003,.004,-.004)
+# Ordered by correction magnitude, then by simpler envelope. Sum of split
+# coefficients is bounded, and every actual evaluated offset is still gated.
+profile_grid=[(0.,0.,"combined")]
+for a in offsets:
+    profile_grid.extend((a,0.,kind) for kind in ("combined","nod","yaw","signed_yaw"))
+for a in offsets:
+    for b in offsets:
+        if abs(a)+abs(b)<=.004+1e-12:profile_grid.append((a,b,"split"))
+profile_grid.sort(key=lambda p:(abs(p[0])+abs(p[1]),p[2]!="combined",abs(p[1])))
 def screen_correctives(amps):
-    survivors={n:list(offsets) for n in correctives}
+    survivors={n:list(profile_grid) for n in correctives}
     history=[]
     for tick in sorted(screen):
         st=base(tick);own0=st[4]
@@ -582,19 +606,24 @@ def screen_correctives(amps):
                 o=bpy.data.objects[n];r=group(n)
                 set_corrective(n,0.,False);bpy.context.view_layer.update()
                 geom(o);p0=vertices_cache[n];t0=triangles_cache[n]
-                good=[]
-                for strength in survivors[n]:
-                    set_corrective(n,strength,True);bpy.context.view_layer.update()
-                    geom(o)
-                    try:
-                        metrics=correction_metrics(n,p0,t0)
-                        count0=hits(lazy_cache(r),lazy_cache(n))
-                        if count0<=own0[r][n] and metrics["max_m"]<=.004 and metrics["outside_mask_m"]<1e-6:good.append(strength)
-                    except AssertionError:
-                        pass
+                good=[];tested={}
+                # Multiple profiles have exactly the same float32 strength,
+                # especially at rest. Evaluate each distinct value once.
+                for profile in survivors[n]:
+                    strength=float(np.float32(clearance_value(n,tick,profile)))
+                    if strength not in tested:
+                        set_corrective(n,strength,True);bpy.context.view_layer.update()
+                        geom(o)
+                        try:
+                            metrics=correction_metrics(n,p0,t0)
+                            count0=hits(lazy_cache(r),lazy_cache(n))
+                            tested[strength]=bool(count0<=own0[r][n] and metrics["max_m"]<=.004 and metrics["outside_mask_m"]<1e-6)
+                        except AssertionError:
+                            tested[strength]=False
+                    if tested[strength]:good.append(profile)
                 survivors[n]=good
                 set_corrective(n,0.,False);bpy.context.view_layer.update()
-            history.append({"frame":tick/2,"survivors":{n:list(v) for n,v in survivors.items()}})
+            history.append({"frame":tick/2,"survivor_counts":{n:len(v) for n,v in survivors.items()}})
         finally:
             enable_correctives(False)
             for r in roles:restore(upper[r],oldrot[r])
@@ -609,9 +638,9 @@ for amps in ((4.,3.),(3.,2.),(2.,1.5),(1.,.75)):
     row={"nod_yaw_degrees":list(amps),"samples":[],"pass":False,"clearance_screen":history,"survivors":survivors}
     if not all(survivors.values()):
         report["screening"].append(row);save();continue
-    strengths={n:v[0] for n,v in survivors.items()}
-    row["selected_clearance_m_local"]=strengths
-    for n,v in strengths.items():set_corrective(n,v,False)
+    profiles={n:v[0] for n,v in survivors.items()}
+    row["selected_clearance_profiles"]=profiles
+    for n in profiles:set_corrective(n,0.,False)
     for tick in sorted(screen):
         q=base(tick)
         try:
@@ -625,8 +654,8 @@ for amps in ((4.,3.),(3.,2.),(2.,1.5),(1.,.75)):
     if row["pass"]:selected=amps;break
 assert selected is not None,"No safe head-response candidate passed peak screening"
 report["selected_degrees"]={"nod":selected[0],"yaw":selected[1]}
-report["selected_clearance_m_local"]=strengths
-assert any(abs(v)>0 for v in strengths.values()),"expected a nonzero attachment correction for rejected source motion"
+report["selected_clearance_profiles"]=profiles
+assert any(abs(v[0])+abs(v[1])>0 for v in profiles.values()),"expected a nonzero attachment correction for rejected source motion"
 report["selected_bones"]={r:"head" for r in roles}
 def channel_name(p):
     return "rotation_quaternion" if p.rotation_mode=="QUATERNION" else "rotation_axis_angle" if p.rotation_mode=="AXIS_ANGLE" else "rotation_euler"
@@ -754,12 +783,48 @@ def verify_curves():
     return counts
 enable_followers(True)
 enable_correctives(True)
+# Bake the actual float32 strengths used in the accepted sample states,
+# not an independently reconstructed approximation. Existing object
+# animation must be absent; do not replace any existing object action.
+def attachment_curves(o):
+    ad=o.animation_data
+    if ad is None or ad.action is None:return []
+    assert ad.action_slot
+    return [fc for layer in ad.action.layers for strip in layer.strips if strip.type=="KEYFRAME" for bag in strip.channelbags if bag.slot_handle==ad.action_slot.handle for fc in bag.fcurves]
+def verify_attachment_curves():
+    result={}
+    for n in sorted(profiles):
+        o=bpy.data.objects[n];mod=o.modifiers["DialogueHeadClearance"]
+        fc=attachment_curves(o);path=mod.path_from_id("strength")
+        assert len(fc)==1 and fc[0].data_path==path and fc[0].array_index==0
+        c=fc[0];assert len(c.keyframe_points)==1439
+        for k,row in zip(c.keyframe_points,report["samples"]):
+            assert float(k.co.x)==row["frame"] and float(k.co.y)==row["attachment_correction"][n]["strength_m_local"] and k.interpolation=="LINEAR"
+        assert mod.show_viewport and mod.show_render
+        result[n]={"path":path,"keys":len(c.keyframe_points)}
+    return result
+for n,mod in correctives.items():
+    o=bpy.data.objects[n];ad=o.animation_data
+    assert ad is None or (ad.action is None and not ad.drivers and not ad.nla_tracks),(n,"existing object animation")
+    path=mod.path_from_id("strength")
+    for row in report["samples"]:
+        mod.strength=row["attachment_correction"][n]["strength_m_local"]
+        assert o.keyframe_insert(data_path=path,frame=row["frame"],group="Dialogue attachment clearance")
+    fc=attachment_curves(o)
+    assert len(fc)==1 and fc[0].data_path==path and len(fc[0].keyframe_points)==1439
+    for k,row in zip(fc[0].keyframe_points,report["samples"]):
+        k.co=(row["frame"],row["attachment_correction"][n]["strength_m_local"]);k.interpolation="LINEAR"
+    fc[0].update()
+report["attachment_keyed_channels"]=verify_attachment_curves()
+report["max_clearance_step_m_local"]={n:max(abs(a["attachment_correction"][n]["strength_m_local"]-b["attachment_correction"][n]["strength_m_local"]) for a,b in zip(report["samples"],report["samples"][1:])) for n in profiles}
+assert all(v<=.0005 for v in report["max_clearance_step_m_local"].values()),"clearance changes too quickly"
 report["keyed_channels"]=verify_curves()
 def verify_sample(tick):
     row=report["samples"][tick-2]
     state=full_state(tick)
     assert state_hash(state)==row["candidate_hash"],(tick,"keyed/reloaded candidate geometry mismatch")
     assert state_hash(expr())==row["facial_hash"] and material_signature()==material_before
+    assert all(float(bpy.data.objects[n].modifiers["DialogueHeadClearance"].strength)==row["attachment_correction"][n]["strength_m_local"] for n in profiles),(tick,"clearance curve evaluation drift")
     assert state_hash({n:{"local":hashlib.sha256(oral_local_cache[n].tobytes()).hexdigest(),"matrix":oral_matrix_cache[n].tolist()} for n in sorted(oral_names)})==row["oral_evaluated_hash"],(tick,"oral local/matrix reload drift")
     assert all(list(lower_rotations()[r])==row["original_forearm_channels"][r] and list(rotation_channel(upper[r]))==row["rotation_channels"][r] and np.array_equal(weight_mask(r),masks[r]) for r in roles)
 for tick in range(2,1441):
@@ -785,9 +850,9 @@ for n,row in report["attachment_correctives"].items():
     o=bpy.data.objects[n];mod=o.modifiers[row["modifier"]];vg=o.vertex_groups[row["group"]]
     weights=sorted((v.index,float(g.weight)) for v in o.data.vertices for g in v.groups if g.group==vg.index)
     assert state_hash(weights)==row["weights_sha256"],(n,"clearance group reload drift")
-    strength=report["selected_clearance_m_local"][n]
-    assert abs(mod.strength-strength)<1e-9 and mod.vertex_group==vg.name and mod.direction=="NORMAL" and mod.mid_level==0.
-    assert mod.show_viewport==mod.show_render==bool(strength!=0.)
+    assert mod.vertex_group==vg.name and mod.direction=="NORMAL" and mod.mid_level==0.
+    assert mod.show_viewport and mod.show_render
+assert verify_attachment_curves()==report["attachment_keyed_channels"]
 assert verify_curves()==report["keyed_channels"]
 for tick in range(2,1441):
     verify_sample(tick);report["exact_reloaded_state_matches"]+=1
@@ -849,5 +914,5 @@ corr=float(np.corrcoef(x,y)[0,1]);assert math.isfinite(corr) and corr>.95
 assert sha(source)==report["source_blend_sha256"] and sha(blend)==report["blend_sha256"] and sha("story/timeline.json")==report["timeline_sha256"] and sha("story/dialogue.wav")==report["audio_sha256"] and material_signature()==material_before
 report.update(diagnostic_pass=True,frame_count=288,duration_seconds=12,fps=24,width=480,height=270,cycles_samples=8,exact_render_state_matches=288,
 video={"file":video.name,"sha256":sha(video),"bytes":video.stat().st_size,"video_frames":288,"video_duration":float(v["duration"]),"audio_duration":float(a["duration"]),"decoded_audio_samples":len(decoded)//2,"decoded_audio_correlation":corr},
-limitations="Bounded head nod/turn, not eye tracking or full-body acting. Existing arm action curves and facial channels retained. Separate visible oral bakes rigidly follow head with actual per-vertex error and full 34-component dental audit, raw oral/cross/environment BVH, contact, framing and garment/hair nonincrease checked. All 1439 trial/keyed/reloaded state hashes and same 288-frame audio preview checked. Local collar/hair normal clearance is bounded to 4mm, outside-mask drift below 1 micrometer and same-frame body/attachment intersection counts must not increase. No breathing, eye gaze, phoneme, continuous collision, artistic, listening or production approval.")
+limitations="Bounded head nod/turn, not eye tracking or full-body acting. Existing arm action curves and facial channels retained. Separate visible oral bakes rigidly follow head with actual per-vertex error and full 34-component dental audit, raw oral/cross/environment BVH, contact, framing and garment/hair nonincrease checked. All 1439 trial/keyed/reloaded state hashes and same 288-frame audio preview checked. Motion-dependent collar/hair normal clearance uses separate smooth nod/yaw profiles, exact half-frame strength keys, maximum 0.5mm half-frame step, actual displacement bounded to 4mm, outside-mask drift below 1 micrometer and same-frame body/attachment intersection counts must not increase. No breathing, eye gaze, phoneme, continuous collision, artistic, listening or production approval.")
 save()
