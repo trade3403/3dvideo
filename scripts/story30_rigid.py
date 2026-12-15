@@ -132,7 +132,8 @@ def edge_error(r,p):
     return float(np.abs(l[valid[r]]/lengths[r][valid[r]]-1).max())
 # Match the explicit human-only camera mapping of story30_face, without
 # mutating the source director timeline or weakening older story gates.
-trio=timeline.get("story_id")=="small_steps_trio_030"
+chapter2=timeline.get("story_id")=="small_steps_trio_060_part2"
+trio=timeline.get("story_id") in ("small_steps_trio_030","small_steps_trio_060_part2")
 if trio:
     assert source["story_id"]==timeline["story_id"] and source["human_only_diagnostic"]
     assert not source["robot_integrated"] and not source["director_timeline_rewritten"]
@@ -145,7 +146,14 @@ if trio:
     director={"wide":"Layout.TrioWide","Alex":"Layout.AlexSolo","Emma":"Layout.EmmaSolo","Pip":"Layout.PipSolo"}
     human_camera={"wide":"Camera.001","Pip":"Camera.001","Alex":"Dialogue_CU_Alex","Emma":"Dialogue_CU_Emma"}
     assert all(x["camera"]==director[x["view"]] for x in timeline["shots"])
-    assert source["closeup_checks"]==211==sum(x["end"]-x["start"]+1 for x in timeline["shots"] if x["view"] in roles)
+    assert source["closeup_checks"]==(187 if chapter2 else 211)==sum(x["end"]-x["start"]+1 for x in timeline["shots"] if x["view"] in roles)
+    if chapter2:
+        assert source["half_sample_count"]==len(source["half_frames"])==719 and source["half_cross_gate_pass"]
+        assert not source["half_historical_oral_gate_pass"] and not source["raw_oral_zero_pass"]
+        violations=[(row["frame"],r,v["oral"]) for row in source["half_frames"] for r,v in row["roles"].items() if any(a>b for a,b in zip(v["oral"],limits[r]))]
+        assert violations==[(32.5,"Alex",[0,399,0]),(520.5,"Emma",[40,394,0])]
+        report["source_half_violations"]=violations
+        report.update(original_rigidity_gate_pass=False,original_zero_overlap_gate_waived=False,new_asset_accepted=False,motion_naturalness_approved=False)
     report.update({"story_id":timeline["story_id"],"human_only_diagnostic":True,
                    "robot_integrated":False,"director_timeline_rewritten":False,
                    "source_timeline_sha256":source["source_timeline_sha256"],
@@ -169,6 +177,11 @@ for tick in range(2,1441):
         assert g[r][3]==topology[r]
         metrics=report["roles"][r]
         metrics["baseline_edge_error"][kind]=max(metrics["baseline_edge_error"][kind],edge_error(r,g[r][0]))
+        if chapter2 and tick%2:
+            expected_half=source["half_frames"][f-1]
+            assert expected_half["frame"]==tick/2 and expected_half["camera"]==s.camera.name
+            assert oc[r]==expected_half["roles"][r]["oral"] and abs(ex[r]["!ex-jawOpen"]-expected_half["roles"][r]["jaw"])<1e-6
+            assert sum(cs[k] for k in cs if k in {a+" vs "+b for a,b in cross})==expected_half["cross_triangle_pairs"]
         if tick%2==0:
             expected=source["frames"][f-1]
             assert cs==expected["contacts"] and oc[r]==expected["roles"][r]["oral"],(f,r,"reload contact mismatch")
@@ -227,6 +240,24 @@ try:
                 pb.rotation_mode="QUATERNION";pb.rotation_quaternion=q;pb.location=transform.translation
                 pb.keyframe_insert("location",frame=f,group=name)
                 pb.keyframe_insert("rotation_quaternion",frame=f,group=name)
+        if chapter2:
+            ad=rig.animation_data;assert ad and ad.action and ad.action_slot
+            fcurves=[]
+            for layer in ad.action.layers:
+                for strip in layer.strips:
+                    if strip.type=="KEYFRAME":
+                        bag=strip.channelbag(ad.action_slot)
+                        if bag:fcurves.extend(bag.fcurves)
+            assert len(fcurves)==33*7
+            count=0;nonlinear=0
+            for fc in fcurves:
+                assert len(fc.keyframe_points)==len(keyframes)
+                for key in fc.keyframe_points:
+                    count+=1;nonlinear+=int(key.interpolation!="LINEAR");key.interpolation="LINEAR"
+                fc.update()
+                assert all(key.interpolation=="LINEAR" for key in fc.keyframe_points)
+            report["roles"][r]["explicit_linear_keys"]=count
+            report["roles"][r]["original_non_linear_keys"]=nonlinear
         old.hide_render=True;old.hide_viewport=True;rigid[r]=ob
         report["roles"][r]["rig_keyframes"]=len(keyframes)
         report["roles"][r]["unique_library_poses"]=len(poses[r])
@@ -269,6 +300,10 @@ report["oral_gate_pass"]=all(violations[r]["after"]==0 for r in roles)
 report["cross_gate_pass"]=not any(cross_total.values())
 report["rigid_gate_pass"]=all(max(report["roles"][r]["rigid_edge_error"].values())<.005 and report["roles"][r]["max_integer_reconstruction_error"]<1e-5 for r in roles)
 report["protected_scene_checks"]=1439
+if chapter2:
+    report["raw_oral_zero_pass"]=all(not np.any(peaks[r]["after"]) for r in roles)
+    report["source_half_samples_reproduced"]=719
+    report["remaining_historical_violations"]=[{"frame":x["frame"],"role":r,"counts":x["oral_after"][r]} for x in report["samples"] for r in roles if any(a>b for a,b in zip(x["oral_after"][r],limits[r]))]
 report["limitations"]="Rigid tooth islands with quaternion interpolation, validated at integers/half frames. Tongue remains nearest-library shape interpolation. Original facial clipping and frozen body retained. No signed depth, continuous collision, new body gesture, or phoneme acceptance; diagnostic success alone does not authorize rendering."
 save()
 assert report["rigid_gate_pass"],report["roles"]
@@ -279,7 +314,7 @@ bpy.ops.wm.save_as_mainfile(filepath=str(out/"story30-rigid-diagnostic.blend"))
 bpy.ops.wm.open_mainfile(filepath=str(out/"story30-rigid-diagnostic.blend"))
 s=bpy.context.scene
 reload_checks=[]
-for tick in (2,3,59,60,295,296,839,840,1439,1440):
+for tick in (range(2,1441) if chapter2 else (2,3,59,60,295,296,839,840,1439,1440)):
     update(tick)
     expected=report["samples"][tick-2]
     assert s.camera.name==expected["camera"]
@@ -288,8 +323,23 @@ for tick in (2,3,59,60,295,296,839,840,1439,1440):
         c=[contacts(b,t)[0],contacts(t,u)[0],contacts(b,u)[0]]
         assert c==expected["oral_after"][r],(tick,r,c,expected["oral_after"][r])
         assert edge_error(r,t[0])<.005
+    if chapter2:
+        gs={n:geometry(bpy.data.objects[n]) for ns in names.values() for n in ns}
+        assert {a+" vs "+b:contacts(gs[a],gs[b])[0] for a,b in pairs}==expected["contacts"]
+        protected={n:signature(g) for n,g in gs.items()}
+        for r in roles:
+            o=bpy.data.objects[r+".story_tongue"];protected[o.name]=signature(geometry(o))
+        for o in s.objects:
+            if o.type=="MESH" and not o.hide_render and o.name.startswith(roles) and o.name not in protected and o.name not in {r+".story_teeth_rigid" for r in roles}:
+                protected[o.name]=signature(geometry(o))
+        assert protected==base[tick]["protected"]
+        dg=bpy.context.evaluated_depsgraph_get()
+        ex={r:{k.name:float(k.value) for k in bpy.data.objects[r].data.shape_keys.evaluated_get(dg).key_blocks if k.name.startswith("!ex-") or k.name=="Corrective_mouthClose_jaw"} for r in roles}
+        assert ex==base[tick]["expressions"]
     reload_checks.append(tick/2)
+    if chapter2 and tick%240==0:print("TRIO_CHAPTER2_RIGID_RELOAD",tick/2,flush=True)
 report["reload_checks"]=reload_checks
+if chapter2:assert len(reload_checks)==1439
 if trio:
     report["candidate_blend_sha256"]=hashlib.sha256((out/"story30-rigid-diagnostic.blend").read_bytes()).hexdigest()
     report["limitations"]+=" Human-only trio diagnostic: Pip and wide shots use the original human two-shot. No inter-island tooth clearance or signed depth claim; evaluate oral violations before further integration."
