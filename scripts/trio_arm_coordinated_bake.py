@@ -395,6 +395,36 @@ try:
             setattr(p,channel,row["rotation_channels"][r])
             assert p.keyframe_insert(data_path=channel,frame=row["frame"],group=p.name)
 finally:prefs.keyframe_new_interpolation_type=previous_interp
+# keyframe_insert establishes only the new channels in the existing slot.
+# Inspect what Blender inserted, then write their exact recorded float32
+# coordinates and interpolation explicitly; do not touch original curves.
+report["initial_key_mismatches"]=[]
+for r in roles:
+    fc=[x for x in curves(r) if x.data_path==paths[r]]
+    n=len(report["samples"][0]["rotation_channels"][r])
+    assert len(fc)==n and sorted(x.array_index for x in fc)==list(range(n))
+    for c in fc:
+        assert len(c.keyframe_points)==1439
+        counts={"frame":0,"value":0,"interpolation":0};examples=[]
+        for k,row in zip(c.keyframe_points,report["samples"]):
+            expected=(row["frame"],row["rotation_channels"][r][c.array_index])
+            actual=(float(k.co.x),float(k.co.y))
+            flags=(actual[0]!=expected[0],actual[1]!=expected[1],k.interpolation!="LINEAR")
+            for field,flag in zip(counts,flags):counts[field]+=int(flag)
+            if any(flags) and len(examples)<5:
+                examples.append({"expected":list(expected),"actual":list(actual),"interpolation":k.interpolation})
+        report["initial_key_mismatches"].append({"role":r,"index":c.array_index,"counts":counts,"examples":examples})
+save()
+for r in roles:
+    for c in curves(r):
+        if c.data_path!=paths[r]:continue
+        assert len(c.keyframe_points)==1439
+        for k,row in zip(c.keyframe_points,report["samples"]):
+            k.co=(row["frame"],row["rotation_channels"][r][c.array_index])
+            k.interpolation="LINEAR"
+        c.update()
+    assert curve_snapshot(r)==original_curves[r],(r,"original curves changed during target rewrite")
+report["explicit_target_key_write"]=True;save()
 def verify_curves():
     counts={}
     for r in roles:
@@ -405,7 +435,8 @@ def verify_curves():
         assert len(fc)==n and sorted(x.array_index for x in fc)==list(range(n))
         for c in fc:
             assert len(c.keyframe_points)==1439
-            assert all(k.interpolation=="LINEAR" and float(k.co.x)==row["frame"] and float(k.co.y)==row["rotation_channels"][r][c.array_index] for k,row in zip(c.keyframe_points,report["samples"])),(r,c.array_index,"new channel mismatch")
+            for k,row in zip(c.keyframe_points,report["samples"]):
+                assert k.interpolation=="LINEAR" and float(k.co.x)==row["frame"] and float(k.co.y)==row["rotation_channels"][r][c.array_index],(r,c.array_index,row["frame"],list(k.co),row["rotation_channels"][r][c.array_index],k.interpolation,"new channel mismatch")
         counts[r]={"channels":n,"keys_per_channel":1439,"original_curves":len(original_curves[r])}
     return counts
 report["keyed_channels"]=verify_curves()
