@@ -38,6 +38,23 @@ jobs:
           echo '9003b2694f79548ec988d0b1773c8f5fc8a4555c40224c5a5579b1707025e85b  bake/report.json' | sha256sum -c
           echo 'bc50956117913d89cc2df24ddec144d3a85e54027ed32d6e8494a53210430c8b  story/timeline.json' | sha256sum -c
           echo '7662bad668eb52e4247101373c667602a4d44f2131615dba555420187c1a6e3c  story/dialogue.wav' | sha256sum -c
+      - name: Provision and smoke-test FFmpeg encoders
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=640x360:r=24 -f lavfi -i sine=frequency=440:sample_rate=24000 -t 1 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 24000 -ac 1 "$tmp/smoke.mp4"
+          ffprobe -v error -count_frames -show_streams -of json "$tmp/smoke.mp4" > "$tmp/probe.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); v=[s for s in r["streams"] if s["codec_type"]=="video"]; a=[s for s in r["streams"] if s["codec_type"]=="audio"]; assert len(v)==len(a)==1 and v[0]["codec_name"]=="h264" and int(v[0]["nb_read_frames"])==24 and a[0]["codec_name"]=="aac" and int(a[0]["sample_rate"])==24000 and a[0]["channels"]==1' "$tmp/probe.json"
       - name: Render three bounded dialogue windows and verify audio/video
         run: |
           command -v ffmpeg
