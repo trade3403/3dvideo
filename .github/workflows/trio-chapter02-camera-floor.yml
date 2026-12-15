@@ -1,0 +1,55 @@
+name: Trio chapter two camera floor and composition diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-camera-floor.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-camera-floor-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_chapter02_camera_floor.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify frozen second chapter ivory scene and visual evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16883663829 124dc4a44d80a41af4cf234ca58b8c774d8e167d01a28fca680b058a80247138 ivory
+          fetch 16878765592 74414310e1389ba35911da05574e2df5ff0519c0e277610452c9256ab7bd1ced bake
+          fetch 16879044221 c2dadb701f993edef2e185dc1c55e6c1d014b6465054a8256d16d7afb84a6151 visual
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo '5b668a1ec61f052209175e2f2d882af8775416b3ba4361c87c4f5f90b1a1c804  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+          echo 'f8788d209b49aeaa12301cd81732b8dc9a749ae06ed9ce245ea8f6d4662403bd  ivory/report.json' | sha256sum -c
+          echo '5457643a37c6223a71589dc11c96f8da70d36e7ef1081e075614f53c0a5ce46c  bake/report.json' | sha256sum -c
+          echo '806afedbaff8118f420716258df1c90235d68997d9133db468c7e91a5ffdb649  visual/report.json' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Test camera pitch, exact original stills and complete source reload
+        run: |
+          blender -b ivory/trio-ivory-dental-diagnostic.blend --python-exit-code 1 --python scripts/trio_chapter02_camera_floor.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==r["protected_state_matches"]==r["source_reopen_exact_state_matches"]==len(r["samples"])==1439; assert r["original_frozen_render_checks"]==len(r["images"]) and all(x["original_frozen_state_match"] for x in r["images"]); assert len(r["cameras"])==2 and all(len(x["trials"])==4 for x in r["cameras"].values()); assert r["selected_camera_count"]==sum(x["selected_angle"] is not None for x in r["cameras"].values()) and r["image_count"]==4*r["selected_camera_count"]==2*len(r["images"])==len(list(Path("output").glob("*.png"))); assert all(len(x["selected_camera_gates"])==r["selected_camera_count"] and all(g["pass"] for g in x["selected_camera_gates"].values()) for x in r["samples"]); assert not any(r[k] for k in ("ready_for_render","visual_acceptance","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived","candidate_saved")); assert all(hashlib.sha256((Path("output")/im["file"]).read_bytes()).hexdigest()==im["sha256"] and (Path("output")/im["file"]).stat().st_size==im["bytes"] for x in r["images"] for im in (x["original"],x["pitched"])); assert r["story_id"]=="small_steps_trio_060_part2" and r["inherited_sampled_geometry_pass"] and r["inherited_raw_oral_zero_pass"] and [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(im["actual_render_frame"]==x["frame"] and im["actual_render_camera"]==x["camera"] for x in r["images"] for im in (x["original"],x["pitched"])); assert all(x["frame"] in ([1,720] if x["camera"]=="Layout.TrioWide" else [262,640]) for x in r["images"]); assert all(x["ivory_source_render_mean_abs_rgb_error"]<.002 for x in r["images"] if x["frame"]==1); assert not any(r[k] for k in ("original_raw_oral_zero_pass","motion_naturalness_approved","phoneme_sync_verified","continuous_collision_verified"))'
+          echo '5b668a1ec61f052209175e2f2d882af8775416b3ba4361c87c4f5f90b1a1c804  ivory/trio-ivory-dental-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-camera-floor
+          path: output/
+          if-no-files-found: warn
