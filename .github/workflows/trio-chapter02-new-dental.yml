@@ -1,0 +1,56 @@
+name: Trio chapter two independent dental asset feasibility
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-new-dental.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-new-dental-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_chapter02_new_dental.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify integrated chapter two and measured tooth gap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16870290155 881054bd3cc492a97331dbcb21e9c95c3d43a5b99475609ae4e72b7b62d751d8 previous
+          fetch 16865815401 db3def40521946ea6b6672ab75d9b23f5885b81e599fa158af599f28c10f8e20 human
+          fetch 16871605662 9a0f7f39994bef05a69ae07c4129b7ef56cdde92915b576c5bd0ffa162a0d82f gap
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo 'ac16956c3bbecf65b4ac7c253a1dba8e2a7a0bc80c68652c75b7e5e48d600771  previous/trio-spatial-diagnostic.blend' | sha256sum -c
+          echo '38dd8c0e63ca2d0405e73a66b31d09341ee23defa73662e9a6e5c71dce93f63b  previous/report.json' | sha256sum -c
+          echo '44e65d7707eeb28cda70d1db7e5299c8bb457148b599a4be2ccec90562956a3b  human/story30-clearance-candidate.blend' | sha256sum -c
+          echo '0bb11a85cc483031702a601a059914b865b490d42b8051c94eebb2c1d578dd72  human/report.json' | sha256sum -c
+          echo 'ccacdf97f7c540f10dacc0b0770f091d35995dd5eedb9c4ad4589d86bced0258  gap/report.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Test closed crowns and separate swept supports
+        run: |
+          blender -b previous/trio-spatial-diagnostic.blend --python-exit-code 1 --python scripts/trio_chapter02_new_dental.py
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and len(r["samples"])==1439 and not r["ready_for_render"] and not r["candidate_saved"] and not r["original_zero_overlap_gate_waived"] and not r["original_rigidity_gate_pass"] and not r["new_asset_accepted"]; assert all(len(x["first_pose_trials"])==4 and all(y["closed_oriented_parts"]==34 for y in x["first_pose_trials"]) and (x["full_trial"] is None or x["full_trial"]["samples"]==1439) for x in r["roles"].values()); assert r["story_id"]=="small_steps_trio_060_part2" and r["original_oral_hash_checks"]==1439 and r["robot_integrated"] and not r["original_raw_oral_zero_pass"]; assert r["new_raw_oral_zero_pass"]==all(x["full_trial"] is not None and x["full_trial"]["nonzero_raw_oral_samples"]==0 for x in r["roles"].values()) and r["full_trial_pass"]==all(x["full_trial"] is not None and x["full_trial"]["sampled_feasible"] for x in r["roles"].values()); assert not any(r[k] for k in ("visual_acceptance","motion_naturalness_approved","phoneme_sync_verified","continuous_collision_verified")); assert [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(x["selected_first_pose_index"] is None or not any(x["first_pose_trials"][x["selected_first_pose_index"]]["raw_oral"]) for x in r["roles"].values())'
+          echo 'ac16956c3bbecf65b4ac7c253a1dba8e2a7a0bc80c68652c75b7e5e48d600771  previous/trio-spatial-diagnostic.blend' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-new-dental
+          path: output/report.json
+          if-no-files-found: warn
