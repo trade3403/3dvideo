@@ -219,9 +219,9 @@ def base(tick):
     st=full_state(tick)
     assert state_hash(st)==grounded["samples"][tick-2]["candidate_hash"],(tick,"frozen drift")
     assert all(np.array_equal(weight_mask(r),masks[r]) for r in roles)
-    return st,{r:vertices_cache[r] for r in roles},own_counts(),expr(),head_mats(),lower_rotations()
+    return st,{n:vertices_cache[n] for n in mesh_names},{n:triangles_cache[n] for n in mesh_names},own_counts(),expr(),head_mats(),lower_rotations()
 def assess(tick,amps,baseline):
-    st,body0,own0,face0,head0,lower0=baseline
+    st,vertices0,triangles0,own0,face0,head0,lower0=baseline
     oldrot={r:rotation_channel(upper[r]) for r in roles}
     angles={r:float(amps.get(r,0.)*envelope(r,tick/2)) for r in roles}
     try:
@@ -229,18 +229,25 @@ def assess(tick,amps,baseline):
         after=full_state(tick,advance=False)
         assert all(st[k]==after[k] for k in ("cameras","lights","visible","camera"))
         assert expr()==face0 and lower_rotations()==lower0 and material_signature()==material_before
-        protected=True
+        protected_differences=[]
         for n in mesh_names:
             x=dict(st["meshes"][n]);y=dict(after["meshes"][n])
             r=group(n)
-            if r in roles and angles[r] and n in (r,clothes[r]):
+            if r in roles and angles[r] and n in (r,clothes[r]) and np.array_equal(triangles0[n],triangles_cache[n]):
                 x.pop("hash");y.pop("hash")
-            protected=protected and x==y
-        assert protected,(tick,"protected mesh drift")
+            if x!=y:
+                a=vertices0[n];q=vertices_cache[n]
+                same_shape=a.shape==q.shape
+                protected_differences.append({"mesh":n,"fields":sorted(k for k in x if x[k]!=y[k]),
+                    "topology_equal":bool(np.array_equal(triangles0[n],triangles_cache[n])),
+                    "max_vertex_displacement":float(np.linalg.norm(q-a,axis=1).max()) if same_shape else None})
+        protected=not protected_differences
+        if not protected:
+            print("TRIO_ARM_PROTECTED_REJECT",tick/2,json.dumps(protected_differences),flush=True)
         motion={};non_target=0.;head_error=0.
         for r in roles:
             assert np.array_equal(weight_mask(r),masks[r])
-            delta=np.linalg.norm(vertices_cache[r]-body0[r],axis=1)
+            delta=np.linalg.norm(vertices_cache[r]-vertices0[r],axis=1)
             motion[r]=float(delta.max())
             non_target=max(non_target,float(delta[~masks[r]].max()))
             head_error=max(head_error,float(np.abs(head_mats()[r]-head0[r]).max()))
@@ -270,9 +277,10 @@ def assess(tick,amps,baseline):
             close=xy_margin(ndc(np.concatenate([groups[r][new[r].name][0],groups[r][r+".story_tongue"][0]]),s.camera))
             q=ndc(rp,s.camera);close_ok=bool(close>.035 and (q[:,0].min()>1 or q[:,0].max()<0 or q[:,1].min()>1 or q[:,1].max()<0))
         own_ok=all(own[r][n]<=own0[r][n] for r in roles for n in own[r])
-        gate=bool(cross==env_hits==0 and all(x==[0,0,0] for x in oral.values()) and own_ok and non_target<1e-5 and head_error<1e-5 and all(0<=v["clearance"]<=.002 for z in contact.values() for v in z.values()) and wm>.035 and pm>.035 and intr<-.01 and close_ok and all(motion[r]<.06 for r in roles))
+        gate=bool(protected and cross==env_hits==0 and all(x==[0,0,0] for x in oral.values()) and own_ok and non_target<1e-5 and head_error<1e-5 and all(0<=v["clearance"]<=.002 for z in contact.values() for v in z.values()) and wm>.035 and pm>.035 and intr<-.01 and close_ok and all(motion[r]<.06 for r in roles))
         return {"frame":tick/2,"angles":angles,"motion":motion,"non_target_drift":non_target,"head_matrix_drift":head_error,
             "cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env_hits,"raw_oral":oral,
+            "protected_mesh_pass":protected,"protected_differences":protected_differences,
             "own_contacts_before":own0,"own_contacts_after":own,"own_contact_pass":own_ok,"contacts":contact,
             "wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"mouth_margin":close,"closeup_pass":close_ok,"pass":gate}
     finally:
@@ -330,6 +338,6 @@ if report["full_trial_pass"]:
             save()
 assert sha(source)==report["source_blend_sha256"] and sha("story/timeline.json")==report["timeline_sha256"] and sha("story/dialogue.wav")==report["audio_sha256"]
 report.update({"diagnostic_pass":True,"sample_count":len(report["samples"]),"image_count":len(report["images"]),
- "limitations":"Temporary actual pose evaluation, not keyed animation. Only the outer upper arm receives a sinusoidal accent on its own speaking turns; existing forearm keys, head, facial channels, dental meshes and all other mesh states protected. Exact dental geometry inherited from frozen source, raw oral intersections recomputed. Counts do not prove all body self-collisions, continuous clearance, naturalness or phoneme/audio approval. Strict per-sample clothing/hair contact nonincrease may reject all candidates. No saved blend or production approval."})
+ "limitations":"Temporary actual pose evaluation, not keyed animation. Only the outer upper arm receives a sinusoidal accent on its own speaking turns; existing forearm keys, head, facial channels, dental meshes and all other mesh states protected. Exact dental geometry inherited from frozen source, raw oral intersections recomputed. Counts do not prove all body self-collisions, continuous clearance, naturalness or phoneme/audio approval. Strict per-sample clothing/hair contact nonincrease and exact protected mesh equality may reject all candidates. Protected drift is explicitly recorded as candidate rejection, never eligible, with affected mesh, differing fields, topology equality and maximum vertex displacement; source restoration remains a hard assertion. No saved blend or production approval."})
 save()
 print("TRIO_ARM_RESULT",json.dumps({k:v for k,v in report.items() if k not in ("samples","trials")}),flush=True)
