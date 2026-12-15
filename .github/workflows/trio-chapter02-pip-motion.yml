@@ -1,0 +1,50 @@
+name: Trio chapter two independent Pip motion and voice retarget
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-pip-motion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-pip-motion-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/trio_pip_motion.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify accepted Pip fixture and immutable second chapter dialogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16753530941 428f738c9776e30ebcbcb870ca10db71f5e4333bf432ebbf9cf1dee558ef2572 robot
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo '1ef1b55ad8b6295910702304acabfa9118783a6211a5dbb6ea3c26ee75e4d4a1  robot/trio-collision-candidate.blend' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Retarget Pip to chapter two PCM and verify all sampled mechanics
+        run: |
+          blender -b robot/trio-collision-candidate.blend --python-exit-code 1 --python scripts/trio_pip_motion.py
+          test -s output/trio-pip-motion-fixture.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["sample_count"]==1439 and r["reload_checks"]==1439 and r["open_frames"]==66 and r["state_counts"]=={"neutral":622,"open":66,"smile":32} and r["wrong_speaker_open_frames"]==0 and r["max_matrix_drift"]<1e-6 and r["nonattachment_gate_pass"] and r["static_fixture_gate_pass"] and not r["human_dialogue_integrated"] and not r["ready_for_render"] and not r["oral_gate_waived"]; assert r["story_id"]=="small_steps_trio_060_part2" and r["pcm_rms_verified"] and r["pip_speech_intervals"]==[[253,305],[613,684]] and r["motion_windows"]==[[229,372],[577,720]] and len(r["samples"])==1439 and all(x["state"]!="open" or x["speaker"]=="Pip" for x in r["samples"]); assert not any(r[k] for k in ("visual_acceptance","phoneme_sync_verified","original_rigidity_gate_pass","original_zero_overlap_gate_waived","new_asset_accepted","motion_naturalness_approved","continuous_collision_verified"))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-pip-motion-fixture
+          path: output/
+          if-no-files-found: warn
