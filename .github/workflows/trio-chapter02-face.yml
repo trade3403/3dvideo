@@ -1,0 +1,56 @@
+name: Trio chapter two facial retarget and half-frame diagnostic
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-face.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-face-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_face.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable human pose library and verified second chapter speech
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16704811007 c15445c9c25c3d285c3010471a92ab9432e60ce8bc259741c4a495d0448bd3a9 previous
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          echo '92a1c7d0565659bf6e62686e287a47bd6f283f505e859bbde1e663fa441e4d26  series/report.json' | sha256sum -c
+          echo '1f366c135c854afcde76881f6161bfed29317cc9541dd11bfc48c525f7249131  series/timeline.json' | sha256sum -c
+          echo 'be2deee2c14e12cf41fa3474a06fe7370d37dd39cd5dfbf75f5cdffa8c5b8b94  series/dialogue.wav' | sha256sum -c
+          cp -a series/chapter2 story
+          echo '28d6751280e1bd4316fb5872e5d1456bece6c8e97d7b8718109e5fca3161e5ee  previous/interior-candidate.blend' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo 'db850e76e6236a8a7810986b43a8dd065761de465aedbbfcf444a61bcc107f7e  story/dialogue.srt' | sha256sum -c
+      - name: Retarget chapter two and measure all integer and half frames
+        run: |
+          blender -b previous/interior-candidate.blend --python-exit-code 1 --python scripts/story30_face.py
+          test -s output/story30-face-diagnostic.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); t=json.load(open("story/timeline.json")); assert r["diagnostic_pass"] and r["story_id"]==t["story_id"]=="small_steps_trio_060_part2" and r["cross_gate_pass"] and r["framing_gate_pass"] and len(r["frames"])==720 and len(r["renders"])==6 and len(r["speech_checks"])==4 and len(r["robot_speech_checks"])==2 and all(v<.1 for x in r["robot_speech_checks"] for v in x["human_jaw_peaks"].values()) and all(v<.1 for v in r["silent_human_jaw_peaks"].values()) and r["closeup_checks"]==187==sum(s["end"]-s["start"]+1 for s in t["shots"] if s["view"] in ("Alex","Emma")) and isinstance(r["oral_gate_pass"],bool) and r["human_only_diagnostic"] and not r["robot_integrated"] and not r["ready_for_render"] and not r["director_timeline_rewritten"]; assert r["half_sample_count"]==len(r["half_frames"])==719 and [x["frame"] for x in r["half_frames"]]==[1.5+i for i in range(719)] and r["half_cross_gate_pass"] and r["half_cross_triangle_pairs"]==0 and r["half_head_error"]<1e-5; assert len(r["explicit_linear_shape_key_actions"])==6 and all(x["keys"]>0 for x in r["explicit_linear_shape_key_actions"]); assert isinstance(r["half_historical_oral_gate_pass"],bool) and isinstance(r["raw_oral_zero_pass"],bool); assert not any(r[k] for k in ("visual_acceptance","phoneme_sync_verified","motion_naturalness_approved","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived"))'
+          echo '28d6751280e1bd4316fb5872e5d1456bece6c8e97d7b8718109e5fca3161e5ee  previous/interior-candidate.blend' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-human-face-diagnostic
+          path: output/
+          if-no-files-found: warn
