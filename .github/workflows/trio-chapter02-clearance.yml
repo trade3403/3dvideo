@@ -1,0 +1,54 @@
+name: Trio chapter two bounded tongue correction and full reload
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-clearance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-clearance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile scripts/story30_clearance.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Verify immutable chapter two rigid candidate and dialogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16864196661 21842692afe9304367f763f34a6ceb6c93dcecc0ec74c3e55cbb323d5eab2bc5 previous
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo '78b0d1dce00a6984b5beaebd7d098a3f3468cc96fd136c20a6e4e67d22a6670f  previous/story30-rigid-diagnostic.blend' | sha256sum -c
+          echo 'ce8e7bc3be72aacfae264df92a4cc756a0d66b31802427c48358afa1e9447277  previous/report.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+      - name: Correct only measured oral threshold violations
+        run: |
+          blender -b previous/story30-rigid-diagnostic.blend --python-exit-code 1 --python scripts/story30_clearance.py
+          test -s output/story30-clearance-candidate.blend
+          python3 -c 'import json; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["story_id"]=="small_steps_trio_060_part2" and len(r["samples"])==1439 and r["oral_gate_pass"] and r["cross_gate_pass"] and r["protected_scene_checks"]==1439 and len(r["corrections"])==2 and {(x["frame"],x["role"]) for x in r["corrections"]}=={(32.5,"Alex"),(520.5,"Emma")} and all(x["kind"]=="tongue" and x["selected"] for x in r["corrections"]) and len(r["reload_checks"])==r["exact_reloaded_state_matches"]==1439 and r["max_unchanged_tongue_drift"]<1e-6 and r["max_unchanged_tooth_drift"]==0 and r["max_changed_tooth_displacement"]==0 and max(r["rigid_edge_error"].values())<.005 and r["historical_oral_peak_limits"]=={"Alex":[0,389,0],"Emma":[57,387,0]} and r["human_only_diagnostic"] and not r["robot_integrated"] and not r["director_timeline_rewritten"] and not r["ready_for_render"]; assert r["reload_checks"]==[1+i*.5 for i in range(1439)] and len(r["explicit_linear_corrections"])==2 and all(x["keys"]==3 for x in r["explicit_linear_corrections"]); assert all(0<x["selected"]["max_displacement"]<=.0020001 for x in r["corrections"]); assert not any(r[k] for k in ("visual_acceptance","phoneme_sync_verified","motion_naturalness_approved","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived")); assert isinstance(r["raw_oral_zero_pass"],bool)'
+          echo '78b0d1dce00a6984b5beaebd7d098a3f3468cc96fd136c20a6e4e67d22a6670f  previous/story30-rigid-diagnostic.blend' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-clearance-diagnostic
+          path: output/
+          if-no-files-found: warn
