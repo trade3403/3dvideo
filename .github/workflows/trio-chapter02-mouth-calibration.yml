@@ -1,0 +1,64 @@
+name: Trio chapter two actual mouth rig acoustic anchor calibration
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-mouth-calibration.yml'
+      - 'scripts/trio_chapter02_mouth_calibration.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-mouth-calibration-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/trio_chapter02_mouth_calibration.py scripts/trio_dialogue_motion.py scripts/trio_body_response.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Install and preflight FFmpeg before expensive render
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=480x270:r=24:d=1 -f lavfi -i sine=frequency=440:sample_rate=24000:duration=1 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 24000 -ac 1 -shortest "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffprobe -v error -show_streams "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffmpeg -v error -xerror -i "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4" -f null -
+          blender -b --python-exit-code 1 --python-expr 'import subprocess; subprocess.run(["ffmpeg","-version"],check=True); subprocess.run(["ffprobe","-version"],check=True)'
+      - name: Verify frozen body and actual acoustic alignment candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16965557985 77598348dcfcef49cb0fa8e542b4c5b59f572eba9a8bd2dcfe9126af472f49f5 body
+          fetch 16966987566 a50366a8c376b642fb15d59e324dcef1e27763cd3ec31b96bedee22d78ca2dce alignment
+          echo '52bcc41a4af9ed3871fb8c5e329a5fec760d211db42fd566c58072373f8a0c64  body/output/report.json' | sha256sum -c
+          echo '3d46e2b1c6e99c1dfd0220cf75abaa47ddba7f07fc8ffae92bc00957430ab513  body/output/trio-chapter02-body-preview.blend' | sha256sum -c
+          echo '1d69e2528508b3b5b0e5e995655a76a77ee8c58cf14c70f9c9d9f19ed2b8bb39  alignment/output/alignment-report.json' | sha256sum -c
+          echo '17c0aaf6941d37f2fc82ee0954cf9d9670935be82a708a5c7a5c5400d74442c5  alignment/output/phoneme-events.json' | sha256sum -c
+          echo 'f699be55e9eddc897a815007e9a87ca9a07cfe2d3c1c83b4797932ba491b7aa0  alignment/output/dialogue.wav' | sha256sum -c
+      - name: Calibrate existing actual mouth and oral donor poses at acoustic anchors
+        run: |
+          blender -b body/output/trio-chapter02-body-preview.blend --python-exit-code 1 --python scripts/trio_chapter02_mouth_calibration.py
+          python3 -c 'import json; r=json.load(open("output/calibration-report.json")); assert r["diagnostic_pass"] and r["calibration_partial"] and r["samples_scanned"]==1439 and r["human_closure_anchor_count"]==5 and all(v>0 for v in r["safe_improved_count"].values()); assert all(x["selected"]["geometry_pass"] and x["selected"]["improved"] and x["selected"]["cross_triangle_pairs"]==x["selected"]["environment_triangle_pairs"]==0 and x["selected"]["cross_pair_checks"]==464 and all(v==[0,0,0] for v in x["selected"]["raw_oral"].values()) and x["selected"]["outside_mask_m"]<1e-6 and max(x["selected"]["oral_donor_error_m"].values())<1e-6 for x in r["anchors"] if x["selected"]); assert not any(r[k] for k in ("candidate_saved","scene_retargeted","phoneme_sync_verified","lip_contact_verified","listening_verified","visual_acceptance","ready_for_render","original_full_audio_restored"))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-mouth-calibration
+          path: output/
+          if-no-files-found: warn
