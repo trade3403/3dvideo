@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      HF_HOME: ${{ runner.temp }}/podcast-hf
+      HF_HOME: ${{ github.workspace }}/.podcast-hf
       HF_HUB_DISABLE_XET: '1'
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
         with:
           path: |
             ~/.cache/pip
-            ${{ runner.temp }}/podcast-hf
+            ${{ github.workspace }}/.podcast-hf
           key: podcast-kokoro-cp310-torch251-transformers4483-v1
       - name: Install isolated CPU speech environment
         run: |
@@ -53,7 +53,7 @@ jobs:
         with:
           path: |
             ~/.cache/pip
-            ${{ runner.temp }}/podcast-hf
+            ${{ github.workspace }}/.podcast-hf
           key: podcast-kokoro-cp310-torch251-transformers4483-v1
       - uses: actions/upload-artifact@v4
         with:
