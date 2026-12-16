@@ -12,11 +12,11 @@ jobs:
   native-reference:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        camera: [Alex, Emma, wide]
+        camera: [Alex]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       CAMERA: ${{ matrix.camera }}
       HF_HUB_DISABLE_XET: '1'
@@ -33,6 +33,7 @@ jobs:
       - name: Prepare independent CPU environment and fixed synthetic face references
         run: |
           set -euo pipefail
+          lscpu
           free -h
           df -h .
           python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
@@ -46,12 +47,12 @@ jobs:
       - name: Generate native 1080p camera candidate for visual review
         run: |
           set -euo pipefail
-          timeout 75m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --out reference-candidate
+          timeout 45m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --out reference-candidate
           test -s "reference-candidate/$CAMERA.png"
           test -s reference-candidate/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: podcast-v3-${{ matrix.camera }}-reference-v2-candidate-not-approved
+          name: podcast-v3-${{ matrix.camera }}-reference-v2-retry-candidate-not-approved
           path: reference-candidate/
           retention-days: 3
           if-no-files-found: error

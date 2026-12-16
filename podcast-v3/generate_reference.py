@@ -52,6 +52,19 @@ def main():
     assert source_records["Emma"]["sha256"]=="5da95df121c02cddb92bbe4b34bd7a0328915e83596f56e49bd8a7e759e21647"
     dtype=torch.float16 if torch.cuda.is_available() else torch.bfloat16
     torch.set_num_threads(min(4,os.cpu_count() or 1))
+    torch.set_num_interop_threads(1)
+    if not torch.cuda.is_available():
+        # Diagnostic only: do not infer hardware support from model loading.
+        t=time.monotonic()
+        with torch.inference_mode():
+            x=torch.ones((1024,1024),dtype=dtype)
+            for _ in range(3):
+                y=x@x
+            assert torch.isfinite(y).all()
+        print("V3_CPU_BF16_DIAGNOSTIC",json.dumps(dict(
+            capability=torch.backends.cpu.get_cpu_capability(),
+            threads=torch.get_num_threads(),matmul3_elapsed_s=time.monotonic()-t)),flush=True)
+        del x,y
     print("V3_CANDIDATE_START",json.dumps(dict(camera=a.camera,base_revision=base_rev,
         adapter_revision=adapter_rev,device="cuda" if torch.cuda.is_available() else "cpu",dtype=str(dtype))),flush=True)
     enc=CLIPVisionModelWithProjection.from_pretrained(adapter,subfolder="models/image_encoder",
@@ -93,10 +106,22 @@ def main():
         pipe.set_ip_adapter_scale(0.7)
         images=[refs[a.camera]]
     seed={"Alex":340301,"Emma":340302,"wide":340303}[a.camera]
+    import resource
+    step_clock=time.monotonic()
+    step_times=[]
+    def log_step(pipeline,index,timestep,callback_kwargs):
+        nonlocal step_clock
+        now=time.monotonic()
+        step_times.append(round(now-step_clock,3))
+        step_clock=now
+        print("V3_DENOISE_STEP",json.dumps(dict(camera=a.camera,step=index+1,
+            elapsed_s=step_times[-1],peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)),flush=True)
+        return callback_kwargs
+    print("V3_INFERENCE_ENTER",a.camera,flush=True)
     with torch.inference_mode():
         result=pipe(prompt=prompts[a.camera],negative_prompt=negative,
             width=width,height=height,num_inference_steps=16,guidance_scale=5.5,
-            ip_adapter_image=images,generator=torch.Generator(device="cpu").manual_seed(seed),**options).images[0]
+            ip_adapter_image=images,generator=torch.Generator(device="cpu").manual_seed(seed),callback_on_step_end=log_step,**options).images[0]
     assert result.size==(width,height)
     raw=a.out/(a.camera+"-raw.png")
     result.save(raw)
@@ -105,7 +130,7 @@ def main():
     report=dict(camera=a.camera,source_records=source_records,base=base,base_revision=base_rev,
         adapter=adapter,adapter_revision=adapter_rev,adapter_sha256=meta.lfs.sha256,
         model_license_notice="SDXL Open RAIL++-M; IP-Adapter Apache-2.0; review source and output rights before use",
-        seed=seed,prompt=prompts[a.camera],prompt_token_counts=token_counts,steps=16,generated_size=[width,height],
+        seed=seed,prompt=prompts[a.camera],prompt_token_counts=token_counts,steps=16,step_elapsed_s=step_times,peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,generated_size=[width,height],
         candidate_size=[1920,1080],cropped_only=True,upscaled_v2=False,
         candidate_sha256=digest(candidate),raw_sha256=digest(raw),elapsed_s=time.monotonic()-started,
         identity_review=False,studio_continuity_review=False,rights_review=False,
