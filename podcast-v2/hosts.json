@@ -1,0 +1,37 @@
+{
+  "version": "v2-dynamic",
+  "status": "reference_locked_motion_sources_pending",
+  "fps": 25,
+  "output": [
+    1920,
+    1080
+  ],
+  "studio": {
+    "id": "studio-tech-v2",
+    "design": "dark blue-gray acoustic wall, warm side practical lights, matching desk and black broadcast microphones",
+    "camera": "eye-level medium close-up, 16:9 native framing, matched lighting, speakers looking slightly toward each other",
+    "source_min_seconds": 12,
+    "notes": "real motion sources required; no artificial camera pan substituted for blinking or head motion"
+  },
+  "hosts": {
+    "Alex": {
+      "voice": "am_michael",
+      "reference": "https://commons.wikimedia.org/wiki/File:Man_2.jpg",
+      "appearance": "fixed existing synthetic male face reference",
+      "camera": "left-side single; looking slightly camera-right"
+    },
+    "Emma": {
+      "voice": "af_heart",
+      "reference": "https://commons.wikimedia.org/wiki/File:Woman_1.jpg",
+      "appearance": "fixed existing synthetic female face reference",
+      "camera": "right-side single; looking slightly camera-left"
+    }
+  },
+  "restrictions": [
+    "internal prototype only until rights verified",
+    "approved moving footage with no baked subtitles, watermark or audio needed",
+    "stable face identity, one visible face per single shot",
+    "natural blink, breathing, subtle head movement; manual review required",
+    "no final delivery from static test fixture"
+  ]
+}

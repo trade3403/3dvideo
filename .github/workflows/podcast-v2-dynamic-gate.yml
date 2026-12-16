@@ -1,0 +1,25 @@
+name: Podcast V2 dynamic source gate
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v2/**','.github/workflows/podcast-v2-dynamic-gate.yml']
+permissions:
+  contents: read
+concurrency:
+  group: podcast-v2-dynamic-gate
+  cancel-in-progress: false
+jobs:
+  source-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source manifest contract and reject frozen video
+        run: |
+          set -euo pipefail
+          ffmpeg -version
+          python3 -m py_compile podcast-v2/dynamic_assets.py
+          python3 podcast-v2/test_dynamic_assets.py
+          echo PODCAST_V2_SOURCE_GATE_TESTED_NO_APPROVED_FOOTAGE
