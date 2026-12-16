@@ -207,14 +207,69 @@ def body_mask(r):
     names=list(MOUTH)+([CORRECTIVE] if k.get(CORRECTIVE) else [])
     assert all(k.get(n) for n in MOUTH)
     return np.any(np.stack([np.linalg.norm(coords(k[n])-coords(k[n].relative_key),axis=1)>1e-8 for n in names]),axis=0)
-masks={r:body_mask(r) for r in roles}
+# The body has topology-changing evaluated modifiers. Propagate a
+# temporary binary source-support group through the actual modifier stack
+# instead of indexing the evaluated mesh with base shape-key indices.
+# This group is never a rig weight, is not saved, and is removed after use.
+source_masks={r:body_mask(r) for r in roles}
+tag="__trio_mouth_support_probe_54"
+def original_weight_hash(o,excluded=None):
+    groups=[(g.index,g.name,g.lock_weight) for g in o.vertex_groups if g.name!=excluded]
+    ids={i for i,_,_ in groups}
+    rows=[[(g.group,float(g.weight)) for g in v.groups if g.group in ids] for v in o.data.vertices]
+    return state_hash([groups,rows])
+def evaluated_support(r):
+    o=bodies[r];g=o.vertex_groups[tag]
+    dg=bpy.context.evaluated_depsgraph_get()
+    ev=o.evaluated_get(dg);m=ev.to_mesh(preserve_all_data_layers=True,depsgraph=dg)
+    try:
+        assert len(m.vertices)==len(vertices_cache[r]),(r,"evaluated support length",len(m.vertices),len(vertices_cache[r]))
+        assert ev.vertex_groups.get(tag) is not None and ev.vertex_groups[tag].index==g.index
+        weights=np.array([next((float(x.weight) for x in v.groups if x.group==g.index),0.) for v in m.vertices])
+        assert np.isfinite(weights).all() and (weights>=0).all() and (weights<=1.000001).all()
+        # Compare the actual evaluated vertex and triangle ordering, not
+        # just counts: preserve_all_data_layers may not reorder vertices.
+        m.calc_loop_triangles()
+        p=np.array([tuple(ev.matrix_world@v.co) for v in m.vertices],dtype=np.float64)
+        f=np.array([tuple(x.vertices) for x in m.loop_triangles],dtype=np.int64)
+        assert np.array_equal(p,vertices_cache[r]) and np.array_equal(f,triangles_cache[r]),(r,"support evaluation reordered geometry")
+        return weights>0,hashlib.sha256(weights.tobytes()).hexdigest()
+    finally:ev.to_mesh_clear()
+st=full_state(2);assert state_hash(st)==grounded["samples"][0]["candidate_hash"]
+weights_before={r:original_weight_hash(bodies[r]) for r in roles}
 report["binding"]={}
 for r in roles:
-    assert keys(bodies[r]).use_relative and all(keys(o) and keys(o).use_relative for o in oral_objects[r])
-    assert masks[r].any()
-    report["binding"][r]={"mouth_keys":list(MOUTH),"corrective_present":bool(keys(bodies[r]).key_blocks.get(CORRECTIVE)),
-                          "mouth_mask_vertices":int(masks[r].sum()),"mouth_mask_sha256":hashlib.sha256(masks[r].tobytes()).hexdigest(),
-                          "oral_objects":[o.name for o in oral_objects[r]]}
+    o=bodies[r]
+    assert keys(o).use_relative and all(keys(q) and keys(q).use_relative for q in oral_objects[r])
+    assert len(source_masks[r])==len(o.data.vertices) and source_masks[r].any()
+    assert tag not in o.vertex_groups
+    assert all(tag not in p.name for rig in rigs.values() for p in rig.pose.bones)
+    # Do not permit a pre-existing modifier or shape key to reference the
+    # temporary group, even though the name is intentionally unique.
+    for m in o.modifiers:
+        for prop in m.bl_rna.properties:
+            if prop.type=="STRING" and "vertex_group" in prop.identifier:
+                assert getattr(m,prop.identifier)!=tag
+    assert all(k.vertex_group!=tag for k in keys(o).key_blocks)
+    g=o.vertex_groups.new(name=tag)
+    assert g.name==tag and g.index==len(o.vertex_groups)-1
+    g.add(np.flatnonzero(source_masks[r]).tolist(),1.,"REPLACE")
+    assert original_weight_hash(o,tag)==weights_before[r]
+    report["binding"][r]={"mouth_keys":list(MOUTH),"corrective_present":bool(keys(o).key_blocks.get(CORRECTIVE)),
+                          "source_vertex_count":len(source_masks[r]),"source_mouth_mask_vertices":int(source_masks[r].sum()),
+                          "source_mouth_mask_sha256":hashlib.sha256(source_masks[r].tobytes()).hexdigest(),
+                          "original_weight_sha256":weights_before[r],
+                          "modifier_stack":[{"name":m.name,"type":m.type,"show_viewport":bool(m.show_viewport),"show_render":bool(m.show_render)} for m in o.modifiers],
+                          "oral_objects":[q.name for q in oral_objects[r]]}
+save()
+assert state_hash(full_state(2))==state_hash(st),"support group changed frozen geometry"
+masks={};support_hashes={}
+for r in roles:
+    masks[r],support_hashes[r]=evaluated_support(r)
+    assert masks[r].any() and (~masks[r]).any(),(r,"evaluated mask empty or covers entire body")
+    report["binding"][r].update(evaluated_vertex_count=len(masks[r]),
+         mouth_mask_vertices=int(masks[r].sum()),mouth_mask_sha256=hashlib.sha256(masks[r].tobytes()).hexdigest(),
+         evaluated_support_weight_sha256=support_hashes[r],support_mapping="temporary binary vertex group propagated through evaluated modifiers")
 save()
 # The donor library consists only of source frames whose full geometry has
 # already passed stage 52; independently reproduce every source hash.
@@ -222,7 +277,8 @@ library={r:[] for r in roles}
 for tick in range(2,1441):
     st=full_state(tick);assert state_hash(st)==grounded["samples"][tick-2]["candidate_hash"],(tick,"source hash")
     for r in roles:
-        assert len(masks[r])==len(vertices_cache[r])
+        mask,h=evaluated_support(r)
+        assert np.array_equal(mask,masks[r]) and h==support_hashes[r],(r,tick,"support mapping drift")
         v=mouth(r);assert np.isfinite(v).all()
         library[r].append({"tick":tick,"mouth":v.tolist(),"corrective":face_values(r).get(CORRECTIVE),
                             "oral":[sparse(o) for o in oral_objects[r]],
@@ -253,6 +309,7 @@ def assess(r,tick,donor,target):
     verts={n:vertices_cache[n] for n in mesh_names};tris={n:triangles_cache[n] for n in mesh_names}
     own0=own_counts();attachments0=attachment_counts()
     original=mouth(r);old_error=error(r,original,target)
+    original_oral=[sparse(o) for o in oral_objects[r]]
     allowed={r,*[o.name for o in oral_objects[r]]}
     try:
         for n,v in zip(MOUTH,donor["mouth"]):keys(bodies[r]).key_blocks[n].value=v
@@ -273,6 +330,8 @@ def assess(r,tick,donor,target):
                 assert np.array_equal(tris[n],triangles_cache[n]),(n,"triangle topology changed")
                 x.pop("hash");y.pop("hash")
             assert x==y,(n,"protected mesh changed")
+        mask,h=evaluated_support(r)
+        assert np.array_equal(mask,masks[r]) and h==support_hashes[r],(r,tick,"candidate support mapping drift")
         delta=np.linalg.norm(vertices_cache[r]-verts[r],axis=1)
         outside=float(delta[~masks[r]].max()) if (~masks[r]).any() else 0.
         assert outside<1e-6 and float(delta.max())<.025
@@ -313,6 +372,7 @@ def assess(r,tick,donor,target):
     finally:
         # Reset explicitly before evaluating original animation again.
         for n in MOUTH:keys(bodies[r]).key_blocks[n].value=original_face[r][n]
+        for o,row in zip(oral_objects[r],original_oral):set_sparse(o,row)
         restore(tick)
         assert state_hash(full_state(tick,advance=False))==state_hash(st),(tick,"frozen state not restored")
 # One longest example of each supported class per actor plus every human
@@ -361,6 +421,16 @@ report["unresolved_count"]=sum(x["status"]!="safe_improved_control_proxy" for x 
 report["human_closure_anchor_count"]=sum(x["viseme"]=="closed" for x in report["anchors"])
 report["human_closure_proxy_improved_count"]=sum(x["viseme"]=="closed" and x["selected"] is not None for x in report["anchors"])
 assert report["samples_scanned"]==1439 and report["human_closure_anchor_count"]==5
+# Remove the temporary group and independently verify the original
+# weights plus original full scene hashes at every tested acoustic anchor.
+for r in roles:
+    o=bodies[r];o.vertex_groups.remove(o.vertex_groups[tag])
+    assert tag not in o.vertex_groups and original_weight_hash(o)==weights_before[r]
+for tick in sorted({2,1440}|{x["scene_tick"] for x in report["anchors"]}):
+    assert state_hash(full_state(tick))==grounded["samples"][tick-2]["candidate_hash"],(tick,"post-cleanup source drift")
+report["temporary_support_groups_removed"]=True
+report["source_weight_hashes_restored"]=True
+report["post_cleanup_scene_checks"]=len({2,1440}|{x["scene_tick"] for x in report["anchors"]})
 assert sha(source)==report["source_blend_sha256"]
 save()
 # A partial calibration may pass only as a diagnostic if BOTH actors
