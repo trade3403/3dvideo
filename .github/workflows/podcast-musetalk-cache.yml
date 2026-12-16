@@ -1,0 +1,388 @@
+name: Podcast V1.5 public hosted model cache verification
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-musetalk-cache.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-public-model-cache
+  cancel-in-progress: false
+env:
+  STAGE: podcast-cache-transfer/${{ github.run_id }}
+  UPSTREAM: c7513c27150a86d8c11222a5058940269fd06196
+jobs:
+  cloud:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      manifest: ${{ steps.pack.outputs.manifest }}
+      archive: ${{ steps.pack.outputs.archive }}
+      h00: ${{ steps.pack.outputs.h00 }}
+      h01: ${{ steps.pack.outputs.h01 }}
+      h02: ${{ steps.pack.outputs.h02 }}
+      h03: ${{ steps.pack.outputs.h03 }}
+      h04: ${{ steps.pack.outputs.h04 }}
+      h05: ${{ steps.pack.outputs.h05 }}
+      h06: ${{ steps.pack.outputs.h06 }}
+      h07: ${{ steps.pack.outputs.h07 }}
+      h08: ${{ steps.pack.outputs.h08 }}
+      h09: ${{ steps.pack.outputs.h09 }}
+      h10: ${{ steps.pack.outputs.h10 }}
+      h11: ${{ steps.pack.outputs.h11 }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Download pinned official source and required inference weights
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export HF_HUB_DISABLE_XET=1
+          python -m venv "$RUNNER_TEMP/podcast-fetch"
+          py="$RUNNER_TEMP/podcast-fetch/bin/python"
+          "$py" -m pip install huggingface_hub==0.30.2 gdown==5.2.0
+          mkdir -p "$STAGE" "$RUNNER_TEMP/podcast-bundle/source"
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/TMElyralab/MuseTalk.git "$UPSTREAM"
+          test "$(git -C "$RUNNER_TEMP/upstream" rev-parse FETCH_HEAD)" = "$UPSTREAM"
+          git -C "$RUNNER_TEMP/upstream" archive "$UPSTREAM" | tar -xf - -C "$RUNNER_TEMP/podcast-bundle/source"
+          printf '%s\n' "$UPSTREAM" > "$RUNNER_TEMP/podcast-bundle/UPSTREAM_COMMIT"
+          "$py" - "$RUNNER_TEMP/podcast-bundle" <<'PY'
+          import hashlib, json, pathlib, shutil, sys
+          from huggingface_hub import HfApi, hf_hub_download
+          root = pathlib.Path(sys.argv[1])
+          groups = [
+              ("TMElyralab/MuseTalk", "", ["musetalkV15/musetalk.json", "musetalkV15/unet.pth"]),
+              ("stabilityai/sd-vae-ft-mse", "sd-vae", ["config.json", "diffusion_pytorch_model.bin"]),
+              ("openai/whisper-tiny", "whisper", ["config.json", "pytorch_model.bin", "preprocessor_config.json"]),
+              ("yzd-v/DWPose", "dwpose", ["dw-ll_ucoco_384.pth"]),
+          ]
+          api = HfApi(endpoint="https://huggingface.co")
+          records = []
+          for repo, sub, names in groups:
+              info = api.model_info(repo, files_metadata=True)
+              files = {s.rfilename:s for s in info.siblings}
+              assert info.sha
+              for name in names:
+                  meta = files[name]
+                  downloaded = hf_hub_download(repo, name, revision=info.sha)
+                  target = root/"source"/"models"/sub/name
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(downloaded, target)
+                  assert target.stat().st_size == meta.size and meta.size > 0
+                  h = hashlib.sha256()
+                  with target.open("rb") as stream:
+                      for block in iter(lambda: stream.read(1048576), b""):
+                          h.update(block)
+                  digest = h.hexdigest()
+                  if meta.lfs:
+                      assert digest == meta.lfs.sha256
+                  records.append(dict(repo=repo, revision=info.sha, path=str(target.relative_to(root)), sha256=digest, size=meta.size, publisher_lfs_verified=bool(meta.lfs)))
+                  print("HF_VERIFIED", repo, name, meta.size, digest, flush=True)
+          (root/"HF_PROVENANCE.json").write_text(json.dumps(records, indent=2))
+          PY
+          dest="$RUNNER_TEMP/podcast-bundle/source/models/face-parse-bisent"
+          mkdir -p "$dest"
+          "$py" -m gdown --id 154JgKpzCPW82qINcVieuPH3fZ2e0P812 -O "$dest/79999_iter.pth"
+          curl -fL --proto '=https' --retry 4 --connect-timeout 20 --max-time 600 https://download.pytorch.org/models/resnet18-5c106cde.pth -o "$dest/resnet18-5c106cde.pth"
+          test "$(stat -c %s "$dest/79999_iter.pth")" -gt 1000000
+          test "$(stat -c %s "$dest/resnet18-5c106cde.pth")" -gt 1000000
+          echo 'Face parser: official Google Drive source, publisher SHA256 not supplied. ResNet: official PyTorch source. Both transfer-hashed.' > "$RUNNER_TEMP/podcast-bundle/ADDITIONAL_PROVENANCE.txt"
+          cd "$RUNNER_TEMP/podcast-bundle"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c --quiet SHA256SUMS
+      - name: Pack and shard without deleting existing caches
+        id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/podcast-bundle.tar"
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$archive" -C "$RUNNER_TEMP/podcast-bundle" .
+          bytes=$(stat -c %s "$archive")
+          used=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[].size_in_bytes' | awk '{s+=$1} END {printf "%.0f", s}')
+          echo "PODCAST_CACHE_BYTES=$bytes EXISTING_CACHE_BYTES=$used"
+          (( bytes + used < 9000000000 )) || { echo "::error::Cache safety budget exceeded; existing caches preserved"; exit 1; }
+          split -n 12 -d -a 2 "$archive" "$RUNNER_TEMP/podcast-part-"
+          for i in $(seq -w 0 11); do
+            mkdir -p "$STAGE/$i"
+            mv "$RUNNER_TEMP/podcast-part-$i" "$STAGE/$i/part"
+            h=$(sha256sum "$STAGE/$i/part" | cut -d' ' -f1)
+            printf '%s  part-%s\n' "$h" "$i" >> "$RUNNER_TEMP/podcast-shards.sha"
+            printf 'h%s=%s\n' "$i" "$h" >> "$GITHUB_OUTPUT"
+          done
+          sha=$(sha256sum "$archive" | cut -d' ' -f1)
+          test "$(cat "$STAGE"/[0-9][0-9]/part | sha256sum | cut -d' ' -f1)" = "$sha"
+          printf 'archive=%s\nmanifest=%s\n' "$sha" "$(base64 -w0 "$RUNNER_TEMP/podcast-shards.sha")" >> "$GITHUB_OUTPUT"
+      - name: Save cloud cache shard 00
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/00
+          key: podcast-v15-${{ github.run_id }}-00-${{ steps.pack.outputs.h00 }}
+      - name: Save cloud cache shard 01
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/01
+          key: podcast-v15-${{ github.run_id }}-01-${{ steps.pack.outputs.h01 }}
+      - name: Save cloud cache shard 02
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/02
+          key: podcast-v15-${{ github.run_id }}-02-${{ steps.pack.outputs.h02 }}
+      - name: Save cloud cache shard 03
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/03
+          key: podcast-v15-${{ github.run_id }}-03-${{ steps.pack.outputs.h03 }}
+      - name: Save cloud cache shard 04
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/04
+          key: podcast-v15-${{ github.run_id }}-04-${{ steps.pack.outputs.h04 }}
+      - name: Save cloud cache shard 05
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/05
+          key: podcast-v15-${{ github.run_id }}-05-${{ steps.pack.outputs.h05 }}
+      - name: Save cloud cache shard 06
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/06
+          key: podcast-v15-${{ github.run_id }}-06-${{ steps.pack.outputs.h06 }}
+      - name: Save cloud cache shard 07
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/07
+          key: podcast-v15-${{ github.run_id }}-07-${{ steps.pack.outputs.h07 }}
+      - name: Save cloud cache shard 08
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/08
+          key: podcast-v15-${{ github.run_id }}-08-${{ steps.pack.outputs.h08 }}
+      - name: Save cloud cache shard 09
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/09
+          key: podcast-v15-${{ github.run_id }}-09-${{ steps.pack.outputs.h09 }}
+      - name: Save cloud cache shard 10
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/10
+          key: podcast-v15-${{ github.run_id }}-10-${{ steps.pack.outputs.h10 }}
+      - name: Save cloud cache shard 11
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/11
+          key: podcast-v15-${{ github.run_id }}-11-${{ steps.pack.outputs.h11 }}
+  verify-cache:
+    needs: cloud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ARCHIVE_SHA: ${{ needs.cloud.outputs.archive }}
+      MANIFEST: ${{ needs.cloud.outputs.manifest }}
+    steps:
+      - name: Verify cloud restore capacity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(df -PB1 "$GITHUB_WORKSPACE" | awk 'NR==2 {print $4}')" -ge 15000000000
+      - name: Restore shard 00 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/00
+          key: podcast-v15-${{ github.run_id }}-00-${{ needs.cloud.outputs.h00 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 00
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h00 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/00/part" | sha256sum -c -
+      - name: Restore shard 01 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/01
+          key: podcast-v15-${{ github.run_id }}-01-${{ needs.cloud.outputs.h01 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 01
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h01 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/01/part" | sha256sum -c -
+      - name: Restore shard 02 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/02
+          key: podcast-v15-${{ github.run_id }}-02-${{ needs.cloud.outputs.h02 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 02
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h02 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/02/part" | sha256sum -c -
+      - name: Restore shard 03 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/03
+          key: podcast-v15-${{ github.run_id }}-03-${{ needs.cloud.outputs.h03 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 03
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h03 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/03/part" | sha256sum -c -
+      - name: Restore shard 04 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/04
+          key: podcast-v15-${{ github.run_id }}-04-${{ needs.cloud.outputs.h04 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 04
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h04 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/04/part" | sha256sum -c -
+      - name: Restore shard 05 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/05
+          key: podcast-v15-${{ github.run_id }}-05-${{ needs.cloud.outputs.h05 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 05
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h05 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/05/part" | sha256sum -c -
+      - name: Restore shard 06 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/06
+          key: podcast-v15-${{ github.run_id }}-06-${{ needs.cloud.outputs.h06 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 06
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h06 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/06/part" | sha256sum -c -
+      - name: Restore shard 07 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/07
+          key: podcast-v15-${{ github.run_id }}-07-${{ needs.cloud.outputs.h07 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 07
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h07 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/07/part" | sha256sum -c -
+      - name: Restore shard 08 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/08
+          key: podcast-v15-${{ github.run_id }}-08-${{ needs.cloud.outputs.h08 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 08
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h08 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/08/part" | sha256sum -c -
+      - name: Restore shard 09 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/09
+          key: podcast-v15-${{ github.run_id }}-09-${{ needs.cloud.outputs.h09 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 09
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h09 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/09/part" | sha256sum -c -
+      - name: Restore shard 10 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/10
+          key: podcast-v15-${{ github.run_id }}-10-${{ needs.cloud.outputs.h10 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 10
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h10 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/10/part" | sha256sum -c -
+      - name: Restore shard 11 from GitHub Cache
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '15'
+        with:
+          path: podcast-cache-transfer/${{ github.run_id }}/11
+          key: podcast-v15-${{ github.run_id }}-11-${{ needs.cloud.outputs.h11 }}
+          fail-on-cache-miss: true
+      - name: Verify restored shard 11
+        env:
+          EXPECTED: ${{ needs.cloud.outputs.h11 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED" "$STAGE/11/part" | sha256sum -c -
+      - name: Verify full archive and extracted files on a fresh hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/podcast-$GITHUB_RUN_ID.tar"
+          cat "$STAGE"/[0-9][0-9]/part > "$archive"
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/verified"
+          tar --no-same-owner --no-same-permissions -xf "$archive" -C "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum -c --quiet SHA256SUMS
+          test "$(cat UPSTREAM_COMMIT)" = "$UPSTREAM"
+          test -s source/models/musetalkV15/unet.pth
+          echo PODCAST_PUBLIC_CLOUD_CACHE_VERIFIED_NO_GPU_TRANSFER
+          du -sh .

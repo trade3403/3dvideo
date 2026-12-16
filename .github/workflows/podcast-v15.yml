@@ -12,6 +12,9 @@ jobs:
   tts:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      HF_HOME: ${{ runner.temp }}/podcast-hf
+      HF_HUB_DISABLE_XET: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,6 +22,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+      - name: Restore cloud pip and model cache
+        id: tts-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ${{ runner.temp }}/podcast-hf
+          key: podcast-kokoro-cp310-torch251-transformers4483-v1
       - name: Install isolated CPU speech environment
         run: |
           sudo apt-get update -qq
@@ -27,7 +38,7 @@ jobs:
           "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install --upgrade pip==25.3
           "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install --no-deps torch==2.5.1+cpu --index-url https://download.pytorch.org/whl/cpu
           "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install "torch==2.5.1+cpu" --index-url https://pypi.org/simple
-          "$RUNNER_TEMP/podcast-tts/bin/pip" install kokoro==0.9.4 numpy==1.26.4
+          "$RUNNER_TEMP/podcast-tts/bin/pip" install kokoro==0.9.4 numpy==1.26.4 transformers==4.48.3 huggingface_hub==0.30.2
           "$RUNNER_TEMP/podcast-tts/bin/python" -m pip check
       - name: Produce actual two-voice speech and bilingual subtitles
         run: |
@@ -36,6 +47,14 @@ jobs:
           "$RUNNER_TEMP/podcast-tts/bin/python" podcast/prepare.py --out output
           ffmpeg -v error -xerror -i output/dialogue.wav -f null -
           python -c 'import json,wave; t=json.load(open("output/timeline.json")); w=wave.open("output/dialogue.wav"); assert w.getnframes()==t["frames"]*960 and len(t["cues"])==8 and 57<=t["duration_s"]<=63 and len({x["voice"] for x in t["cues"]})==2 and not t["final_video"]'
+      - name: Save verified speech model and wheel cache
+        if: steps.tts-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ${{ runner.temp }}/podcast-hf
+          key: podcast-kokoro-cp310-torch251-transformers4483-v1
       - uses: actions/upload-artifact@v4
         with:
           name: podcast-v1-real-tts-not-video
