@@ -19,7 +19,12 @@ jobs:
       - name: Verify source manifest contract and reject frozen video
         run: |
           set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           ffmpeg -version
+          ffprobe -version
           python3 -m py_compile podcast-v2/dynamic_assets.py
           python3 podcast-v2/test_dynamic_assets.py
           echo PODCAST_V2_SOURCE_GATE_TESTED_NO_APPROVED_FOOTAGE
