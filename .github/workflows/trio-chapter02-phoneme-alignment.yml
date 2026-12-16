@@ -1,0 +1,75 @@
+name: Trio chapter two new audio candidate and acoustic phone alignment
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-phoneme-alignment.yml'
+      - 'scripts/trio_chapter02_phoneme_alignment.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-phoneme-alignment-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  align:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify accepted body preview and independent new audio source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16965557985 77598348dcfcef49cb0fa8e542b4c5b59f572eba9a8bd2dcfe9126af472f49f5 body
+          fetch 16958215710 6e0eaa2e97661f4bc90f8769a6d09cbb8c9769242702636b0caeffdcd031a662 candidate
+          echo '52bcc41a4af9ed3871fb8c5e329a5fec760d211db42fd566c58072373f8a0c64  body/output/report.json' | sha256sum -c
+          echo '3d46e2b1c6e99c1dfd0220cf75abaa47ddba7f07fc8ffae92bc00957430ab513  body/output/trio-chapter02-body-preview.blend' | sha256sum -c
+          echo 'b304c235d36c97c8dcdd606e4804f2d5638f3143eeb68503e1c1011f8fee4814  body/output/preview-exact.wav' | sha256sum -c
+          python3 -c 'import json; r=json.load(open("body/output/report.json")); assert r["diagnostic_pass"] and r["preview_only"] and not r["original_full_audio_restored"] and r["exact_reloaded_state_matches"]==1439'
+          python3 -m py_compile scripts/trio_chapter02_phoneme_alignment.py
+          python3 scripts/trio_chapter02_phoneme_alignment.py self-test
+          python3 scripts/trio_chapter02_phoneme_alignment.py prepare
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: aligner
+          create-args: >-
+            python=3.11
+            montreal-forced-aligner=3.3.9
+            -c conda-forge
+          cache-environment: true
+      - name: Download versioned CC-BY acoustic model and matching pronunciation dictionary
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          curl --fail --location --retry 2 --max-time 180 https://github.com/MontrealCorpusTools/mfa-models/releases/download/acoustic-english_us_arpa-v3.0.0/english_us_arpa.zip -o models/english_us_arpa.zip
+          curl --fail --location --retry 2 --max-time 180 https://github.com/MontrealCorpusTools/mfa-models/releases/download/dictionary-english_us_arpa-v3.0.0/english_us_arpa.dict -o models/english_us_arpa.dict
+          unzip -tq models/english_us_arpa.zip
+          sha256sum models/* | tee output/model-sha256.txt
+          printf '%s\n' 'English (US) ARPA acoustic and dictionary v3.0.0; CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; McAuliffe & Sonderegger (2024); Gorman, Howell & Wagner (2011). Sources: https://github.com/MontrealCorpusTools/mfa-models/releases/tag/acoustic-english_us_arpa-v3.0.0 and https://github.com/MontrealCorpusTools/mfa-models/releases/tag/dictionary-english_us_arpa-v3.0.0' > output/model-attribution.txt
+      - name: Align six actual candidate utterances to word and phone intervals
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          python -c 'from importlib.metadata import version; assert version("montreal-forced-aligner")=="3.3.9"'
+          micromamba list --explicit > output/mfa-environment.txt
+          mfa align corpus models/english_us_arpa.dict models/english_us_arpa.zip aligned --clean --num_jobs 2
+          python scripts/trio_chapter02_phoneme_alignment.py finish
+          python -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/alignment-report.json")); assert r["diagnostic_pass"] and r["forced_alignment_generated"] and r["transcript_coverage_verified"] and r["line_count"]==6 and r["audio_samples"]==720000 and r["phone_count"]>60 and r["closure_count"]>0 and r["target_frames"]==1800; assert all(hashlib.sha256(Path("output",p).read_bytes()).hexdigest()==r[k] for p,k in (("dialogue.wav","source_audio_sha256"),("timeline.json","source_timeline_sha256"),("phoneme-events.json","phoneme_events_sha256"),("viseme-targets-60hz.json","viseme_targets_sha256"))); assert not any(r[k] for k in ("original_full_audio_restored","original_full_timeline_restored","scene_retargeted","rendered_video","phoneme_sync_verified","listening_verified","ready_for_render","visual_acceptance"))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-new-audio-phoneme-candidate
+          path: |
+            output/
+            aligned/
+          if-no-files-found: warn
+          retention-days: 90
