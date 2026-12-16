@@ -1,0 +1,323 @@
+name: Podcast offline bundles from cloud cache
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-offline-bundle.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-offline-bundle
+  cancel-in-progress: false
+jobs:
+  export-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Restore verified model shard 00
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/00
+          key: podcast-v15-49766679289-00-02d196b3c714bb9c16f02890091648f7235df18e700aac1930ea536d511b5020
+          fail-on-cache-miss: true
+      - name: Verify model shard 00
+        run: printf '%s  %s\n' '02d196b3c714bb9c16f02890091648f7235df18e700aac1930ea536d511b5020' 'podcast-cache-transfer/49766679289/00/part' | sha256sum -c -
+      - name: Export existing cached shard 00 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-00
+          path: podcast-cache-transfer/49766679289/00/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 01
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/01
+          key: podcast-v15-49766679289-01-1ebd7d4d51a80f2d7c08d43fb1c7a55ce9b245a63859a79b7290388b43e6a06c
+          fail-on-cache-miss: true
+      - name: Verify model shard 01
+        run: printf '%s  %s\n' '1ebd7d4d51a80f2d7c08d43fb1c7a55ce9b245a63859a79b7290388b43e6a06c' 'podcast-cache-transfer/49766679289/01/part' | sha256sum -c -
+      - name: Export existing cached shard 01 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-01
+          path: podcast-cache-transfer/49766679289/01/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 02
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/02
+          key: podcast-v15-49766679289-02-34bbc7b9286eca6709f18785086e454eef9f38a46eb70b7854fd367cbca97e85
+          fail-on-cache-miss: true
+      - name: Verify model shard 02
+        run: printf '%s  %s\n' '34bbc7b9286eca6709f18785086e454eef9f38a46eb70b7854fd367cbca97e85' 'podcast-cache-transfer/49766679289/02/part' | sha256sum -c -
+      - name: Export existing cached shard 02 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-02
+          path: podcast-cache-transfer/49766679289/02/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 03
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/03
+          key: podcast-v15-49766679289-03-7a13a0d08e65e53c9786ddf9d8335505dc9c4c0c7dadd6ece6658c70c518f1a4
+          fail-on-cache-miss: true
+      - name: Verify model shard 03
+        run: printf '%s  %s\n' '7a13a0d08e65e53c9786ddf9d8335505dc9c4c0c7dadd6ece6658c70c518f1a4' 'podcast-cache-transfer/49766679289/03/part' | sha256sum -c -
+      - name: Export existing cached shard 03 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-03
+          path: podcast-cache-transfer/49766679289/03/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 04
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/04
+          key: podcast-v15-49766679289-04-9e4a47686e6471e5b7b0a37a9884c8d0e843771f18e65e324f4a48ad778b023c
+          fail-on-cache-miss: true
+      - name: Verify model shard 04
+        run: printf '%s  %s\n' '9e4a47686e6471e5b7b0a37a9884c8d0e843771f18e65e324f4a48ad778b023c' 'podcast-cache-transfer/49766679289/04/part' | sha256sum -c -
+      - name: Export existing cached shard 04 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-04
+          path: podcast-cache-transfer/49766679289/04/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 05
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/05
+          key: podcast-v15-49766679289-05-41149b7243b87fe32e27a751878d2fd9a5c09c582a6ba07c81565da64eef913b
+          fail-on-cache-miss: true
+      - name: Verify model shard 05
+        run: printf '%s  %s\n' '41149b7243b87fe32e27a751878d2fd9a5c09c582a6ba07c81565da64eef913b' 'podcast-cache-transfer/49766679289/05/part' | sha256sum -c -
+      - name: Export existing cached shard 05 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-05
+          path: podcast-cache-transfer/49766679289/05/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 06
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/06
+          key: podcast-v15-49766679289-06-09a63b59fd9745f13a3a491373ba28777c5a055c2cc86a4b02e791f3f9ebac18
+          fail-on-cache-miss: true
+      - name: Verify model shard 06
+        run: printf '%s  %s\n' '09a63b59fd9745f13a3a491373ba28777c5a055c2cc86a4b02e791f3f9ebac18' 'podcast-cache-transfer/49766679289/06/part' | sha256sum -c -
+      - name: Export existing cached shard 06 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-06
+          path: podcast-cache-transfer/49766679289/06/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 07
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/07
+          key: podcast-v15-49766679289-07-6eeacfcaef6633d6da447b3e931f8edc785a4279bc76b91775aef2c6ee82acc0
+          fail-on-cache-miss: true
+      - name: Verify model shard 07
+        run: printf '%s  %s\n' '6eeacfcaef6633d6da447b3e931f8edc785a4279bc76b91775aef2c6ee82acc0' 'podcast-cache-transfer/49766679289/07/part' | sha256sum -c -
+      - name: Export existing cached shard 07 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-07
+          path: podcast-cache-transfer/49766679289/07/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 08
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/08
+          key: podcast-v15-49766679289-08-d9cbe2551f94d8f65a51a95c50e43261c9348f2fe1846a92bc7701ca87c1ab11
+          fail-on-cache-miss: true
+      - name: Verify model shard 08
+        run: printf '%s  %s\n' 'd9cbe2551f94d8f65a51a95c50e43261c9348f2fe1846a92bc7701ca87c1ab11' 'podcast-cache-transfer/49766679289/08/part' | sha256sum -c -
+      - name: Export existing cached shard 08 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-08
+          path: podcast-cache-transfer/49766679289/08/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 09
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/09
+          key: podcast-v15-49766679289-09-3d3bb5920759e624411f64e8e1d6ba61dc1da7d6b8dc26ebeb9d67e47ecf6999
+          fail-on-cache-miss: true
+      - name: Verify model shard 09
+        run: printf '%s  %s\n' '3d3bb5920759e624411f64e8e1d6ba61dc1da7d6b8dc26ebeb9d67e47ecf6999' 'podcast-cache-transfer/49766679289/09/part' | sha256sum -c -
+      - name: Export existing cached shard 09 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-09
+          path: podcast-cache-transfer/49766679289/09/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 10
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/10
+          key: podcast-v15-49766679289-10-5fb568cbaedbb3e2b839b143cae8f83ce88618fd100a395488d1ef4e91397979
+          fail-on-cache-miss: true
+      - name: Verify model shard 10
+        run: printf '%s  %s\n' '5fb568cbaedbb3e2b839b143cae8f83ce88618fd100a395488d1ef4e91397979' 'podcast-cache-transfer/49766679289/10/part' | sha256sum -c -
+      - name: Export existing cached shard 10 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-10
+          path: podcast-cache-transfer/49766679289/10/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Restore verified model shard 11
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-cache-transfer/49766679289/11
+          key: podcast-v15-49766679289-11-d4119e90a5d375e3fe2722c62f02c5ff023f05a564c3ed17dd285af0a5e24111
+          fail-on-cache-miss: true
+      - name: Verify model shard 11
+        run: printf '%s  %s\n' 'd4119e90a5d375e3fe2722c62f02c5ff023f05a564c3ed17dd285af0a5e24111' 'podcast-cache-transfer/49766679289/11/part' | sha256sum -c -
+      - name: Export existing cached shard 11 for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-model-shard-11
+          path: podcast-cache-transfer/49766679289/11/part
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Recheck complete archive hash
+        run: |
+          set -euo pipefail
+          cat podcast-cache-transfer/49766679289/[0-9][0-9]/part | sha256sum | grep -F '40b8d47503d4feec99bb02eb071c8b25195092b14dd6ed64029dc7959e7dae2a'
+          echo PODCAST_MODEL_EXPORT_VERIFIED
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      HF_HUB_DISABLE_XET: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Restore independent offline runtime cache
+        id: runtime-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: podcast-runtime
+          key: podcast-musetalk-v15-cp310-cu118-mmcv201-runtime-v1
+      - name: Build relocatable Python and offline wheelhouse on cloud
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p podcast-runtime/wheels podcast-runtime/torch-cache/checkpoints
+          python -m venv "$RUNNER_TEMP/build"
+          py="$RUNNER_TEMP/build/bin/python"
+          "$py" -m pip install pip==25.3 setuptools==69.5.1 wheel==0.45.1 uv==0.8.15 numpy==1.23.5 Cython==0.29.37
+          export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/python-managed"
+          "$RUNNER_TEMP/build/bin/uv" python install 3.10.18
+          managed=$("$RUNNER_TEMP/build/bin/uv" python find --managed-python 3.10.18)
+          prefix=$(dirname "$(dirname "$(readlink -f "$managed")")")
+          "$managed" -c 'import sys; assert sys.version_info[:3] == (3,10,18)'
+          tar -C "$prefix" -cf podcast-runtime/python310.tar .
+          cat > podcast-runtime/requirements.txt <<'EOF'
+          torch==2.0.1+cu118
+          torchvision==0.15.2+cu118
+          torchaudio==2.0.2+cu118
+          numpy==1.23.5
+          opencv-python==4.9.0.80
+          diffusers==0.30.2
+          transformers==4.39.2
+          huggingface_hub==0.30.2
+          accelerate==0.28.0
+          librosa==0.11.0
+          soundfile==0.12.1
+          einops==0.8.1
+          mmcv==2.0.1
+          mmengine==0.10.7
+          mmdet==3.1.0
+          mmpose==1.1.0
+          omegaconf==2.3.0
+          scipy==1.11.4
+          scikit-image==0.22.0
+          setuptools==69.5.1
+          wheel==0.45.1
+          pip==25.3
+          EOF
+          "$py" -m pip download --no-deps --only-binary=:all: --index-url https://download.pytorch.org/whl/cu118 --dest podcast-runtime/wheels torch==2.0.1+cu118 torchvision==0.15.2+cu118 torchaudio==2.0.2+cu118
+          "$py" -m pip download --no-deps --only-binary=:all: --no-index --find-links https://download.openmmlab.com/mmcv/dist/cu118/torch2.0/index.html --dest podcast-runtime/wheels mmcv==2.0.1
+          "$py" -m pip wheel --no-build-isolation --find-links podcast-runtime/wheels --wheel-dir podcast-runtime/wheels -r podcast-runtime/requirements.txt
+          curl -fL --proto '=https' --retry 3 --max-time 600 https://www.adrianbulat.com/downloads/python-fan/s3fd-619a316812.pth -o podcast-runtime/torch-cache/checkpoints/s3fd-619a316812.pth
+          test "$(stat -c %s podcast-runtime/torch-cache/checkpoints/s3fd-619a316812.pth)" -gt 1000000
+          (
+            cd podcast-runtime
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+      - name: Verify runtime and actual offline install on clean environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd podcast-runtime; sha256sum -c --quiet SHA256SUMS)
+          mkdir "$RUNNER_TEMP/verify-python"
+          tar -xf podcast-runtime/python310.tar -C "$RUNNER_TEMP/verify-python"
+          "$RUNNER_TEMP/verify-python/bin/python3.10" -m venv "$RUNNER_TEMP/offline"
+          py="$RUNNER_TEMP/offline/bin/python"
+          "$py" -m pip install --no-index --find-links podcast-runtime/wheels -r podcast-runtime/requirements.txt
+          "$py" -m pip check
+          "$py" -c 'import torch, torchvision, mmcv, mmcv.ops, mmengine, mmdet, mmpose; from mmpose.apis import inference_topdown, init_model; import cv2, librosa, diffusers, transformers; assert torch.__version__ == "2.0.1+cu118" and torch.version.cuda == "11.8"; print("PODCAST_OFFLINE_RUNTIME_IMPORT_VERIFIED")'
+      - name: Check cache budget without deleting existing caches
+        id: budget
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bytes=$(du -sb podcast-runtime | cut -f1)
+          used=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[].size_in_bytes' | awk '{s+=$1} END {printf "%.0f",s}')
+          echo "PODCAST_RUNTIME_BYTES=$bytes EXISTING_CACHE_BYTES=$used"
+          if (( bytes + used < 9000000000 )); then echo save=true >> "$GITHUB_OUTPUT"; else echo save=false >> "$GITHUB_OUTPUT"; echo PODCAST_CACHE_BUDGET_ARTIFACT_ONLY; fi
+      - name: Save runtime cache only within safe capacity
+        if: steps.runtime-cache.outputs.cache-hit != 'true' && steps.budget.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: podcast-runtime
+          key: podcast-musetalk-v15-cp310-cu118-mmcv201-runtime-v1
+      - name: Pack verified runtime into transfer parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir podcast-runtime-parts
+          tar -cf - -C podcast-runtime . | split -b 300M -d -a 2 - podcast-runtime-parts/part-
+          (cd podcast-runtime-parts; sha256sum part-* > SHA256SUMS)
+          sha256sum podcast-runtime-parts/SHA256SUMS
+          echo PODCAST_RUNTIME_PARTS_READY
+      - name: Export verified runtime for internal runner
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-offline-runtime-parts
+          path: podcast-runtime-parts/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
