@@ -7,6 +7,7 @@ on:
       - 'scripts/trio_chapter02_body_response.py'
       - 'scripts/trio_body_response.py'
       - 'scripts/trio_dialogue_motion.py'
+      - 'scripts/trio_chapter02_audio_recovery_constraints.txt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +16,82 @@ concurrency:
   group: trio-chapter02-body-response-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  restore_audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Try original frozen second-chapter audio archive
+        id: original
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          code=$(curl --silent --show-error --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/16857723203/zip" -o series.zip -w '%{http_code}')
+          case "$code" in
+            200)
+              echo '05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e  series.zip' | sha256sum -c
+              unzip -tq series.zip
+              unzip -q series.zip -d series
+              cp -a series/chapter2 story
+              echo "recover=false" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "Original artifact missing; reconstruct with the recorded speech stack. Exact original hashes remain mandatory."
+              rm -f series.zip
+              echo "recover=true" >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "Unexpected original archive HTTP status $code"; exit 1 ;;
+          esac
+      - uses: actions/setup-python@v5
+        if: steps.original.outputs.recover == 'true'
+        with:
+          python-version: '3.11.18'
+      - uses: actions/cache@v4
+        if: steps.original.outputs.recover == 'true'
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface/hub
+          key: story30-speech-v1-${{ runner.os }}-${{ runner.arch }}-py311-kokoro094
+      - name: Reconstruct only the missing second-chapter source
+        if: steps.original.outputs.recover == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng ffmpeg libsndfile1
+          dpkg-query -W espeak-ng libespeak-ng1 espeak-ng-data
+          test "$(dpkg-query -W -f='${Version}' espeak-ng)" = "1.51+dfsg-12build1"
+          constraints="$PWD/scripts/trio_chapter02_audio_recovery_constraints.txt"
+          python -m pip install -c "$constraints" 'torch==2.15.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -c "$constraints" kokoro==0.9.4 soundfile numpy scipy matplotlib
+          git clone https://github.com/studioigor/3d-animator-skill.git animator
+          git -C animator checkout --detach 16919e10713107df981f8a45c5ac850de41ebab4
+          test "$(git -C animator rev-parse HEAD)" = 16919e10713107df981f8a45c5ac850de41ebab4
+          python -m pip freeze
+          python scripts/trio_dialogue_audio.py --story stories/small_steps_trio_060_part2.json --animator animator --out story
+      - name: Require byte-identical original audio, timeline, subtitles and source report
+        run: |
+          set -euo pipefail
+          sha256sum story/timeline.json story/dialogue.wav story/dialogue.srt story/report.json
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+          echo 'db850e76e6236a8a7810986b43a8dd065761de465aedbbfcf444a61bcc107f7e  story/dialogue.srt' | sha256sum -c
+          echo '762eb3c40528432bee7813ed9329222904c877210a3ff0831129b9da77899fa2  story/report.json' | sha256sum -c
+          python -c 'import wave; w=wave.open("story/dialogue.wav"); assert (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getnframes(),w.getcomptype())==(1,2,24000,720000,"NONE")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chapter02-exact-source-recovered
+          path: story/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: chapter02-recovery-diagnostic-NOT-ACCEPTED
+          path: story/
+          if-no-files-found: warn
   review:
+    needs: restore_audio
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -38,6 +114,10 @@ jobs:
           ffprobe -v error -show_streams "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
           ffmpeg -v error -xerror -i "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4" -f null -
           blender -b --python-exit-code 1 --python-expr 'import subprocess; subprocess.run(["ffmpeg","-version"],check=True); subprocess.run(["ffprobe","-version"],check=True)'
+      - uses: actions/download-artifact@v4
+        with:
+          name: chapter02-exact-source-recovered
+          path: story
       - name: Verify frozen scene and accepted camera diagnostic
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,8 +130,6 @@ jobs:
             unzip -q "$3.zip" -d "$3"
           }
           fetch 16953517448 402ab73477b93f293f83eaefb53f1cfa32c7ff6c75bfdeadc7016839813cbcea gaze
-          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
-          cp -a series/chapter2 story
           echo 'f6d7d093783ad1f1a1b85e17f1dd6d827d4a5d79d6557a37a11ca33d6397a2bf  gaze/output/report.json' | sha256sum -c
           echo '3a6b75637a6e6e50dcdbf1fc9946689db5b4c6c24f1810e03d6f15c0126bf473  gaze/output/trio-chapter02-gaze.blend' | sha256sum -c
           echo '64f305583a97219b0b905b55ad0aa0dd670c0911e7aaba566a889e0120534478  gaze/output/trio-chapter02-gaze-preview.mp4' | sha256sum -c
