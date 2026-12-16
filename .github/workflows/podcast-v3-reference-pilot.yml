@@ -1,0 +1,51 @@
+name: Podcast V3 native reference generation pilot
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v3/generate_reference.py','.github/workflows/podcast-v3-reference-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: podcast-v3-reference-pilot
+  cancel-in-progress: false
+jobs:
+  alex-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Prepare independent CPU environment and fixed synthetic face references
+        run: |
+          set -euo pipefail
+          free -h
+          df -h .
+          python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.27.1 safetensors==0.5.2 Pillow==11.3.0 numpy==1.26.4
+          python -m py_compile podcast-v3/generate_reference.py
+          mkdir portrait-refs
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/a/a7/Man_2.jpg -o portrait-refs/Alex.jpg
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/1/1f/Woman_1.jpg -o portrait-refs/Emma.jpg
+          printf '%s  %s\n' 24ba86cc4c84ef76b9430d1d0c3a33bb0f77ec7d portrait-refs/Emma.jpg | sha1sum -c -
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11000000000
+      - name: Generate one native 1080p half-body candidate for feasibility and visual review
+        run: |
+          set -euo pipefail
+          timeout 75m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera Alex --out reference-candidate
+          test -s reference-candidate/Alex.png
+          test -s reference-candidate/report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v3-alex-reference-candidate-not-approved
+          path: reference-candidate/
+          retention-days: 3
+          if-no-files-found: error
