@@ -9,16 +9,14 @@ concurrency:
   group: podcast-v3-reference-pilot
   cancel-in-progress: false
 jobs:
-  native-reference:
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        camera: [Emma]
+  attempt1:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     env:
-      CAMERA: ${{ matrix.camera }}
+      CAMERA: Emma
       HF_HUB_DISABLE_XET: '1'
       OMP_NUM_THREADS: '4'
       MKL_NUM_THREADS: '4'
@@ -30,13 +28,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - name: Prepare independent CPU environment and fixed synthetic face references
+      - name: CPU performance preflight before model downloads
+        id: cpu
+        continue-on-error: true
         run: |
           set -euo pipefail
           lscpu
           free -h
-          df -h .
           python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          timeout 30s python - <<'PY'
+          import os,time,torch,json
+          torch.set_num_threads(min(4,os.cpu_count() or 1))
+          torch.set_num_interop_threads(1)
+          with torch.inference_mode():
+              t=time.monotonic()
+              x=torch.ones((1024,1024),dtype=torch.bfloat16)
+              for _ in range(3):y=x@x
+              elapsed=time.monotonic()-t
+              assert torch.isfinite(y).all()
+          ok=elapsed<=0.5
+          print("V3_CPU_PREFLIGHT",json.dumps(dict(capability=torch.backends.cpu.get_cpu_capability(),elapsed_s=elapsed,threshold_s=0.5,eligible=ok)),flush=True)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("eligible="+str(ok).lower()+"\n")
+          PY
+      - name: Generate and validate exactly one native face
+        id: generate
+        if: steps.cpu.outputs.eligible == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
           python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.27.1 safetensors==0.5.2 Pillow==11.3.0 numpy==1.26.4 opencv-python-headless==4.11.0.86
           python -m py_compile podcast-v3/generate_reference.py
           mkdir portrait-refs
@@ -44,24 +63,129 @@ jobs:
           curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/1/1f/Woman_1.jpg -o portrait-refs/Emma.jpg
           printf '%s  %s\n' 24ba86cc4c84ef76b9430d1d0c3a33bb0f77ec7d portrait-refs/Emma.jpg | sha1sum -c -
           test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11000000000
-      - name: Generate native 1080p camera candidate for visual review
-        run: |
-          set -euo pipefail
           timeout 45m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --single-face --seed 340312 --out reference-candidate
           test -s "reference-candidate/$CAMERA.png"
           test -s reference-candidate/report.json
           curl -fL --retry 3 --max-time 120 "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -o yunet.onnx
           python -u podcast-v3/single_face_gate.py --candidate "reference-candidate/$CAMERA.png" --model yunet.onnx
       - uses: actions/upload-artifact@v4
+        id: upload
+        if: steps.generate.outcome == 'success'
         with:
-          name: podcast-v3-${{ matrix.camera }}-reference-v3-single-face-candidate-not-approved
+          name: podcast-v3-Emma-single-face-attempt1-review-required
           path: reference-candidate/
           retention-days: 30
           if-no-files-found: error
+      - name: Record successful artifact
+        id: ready
+        if: steps.upload.outcome == 'success'
+        run: echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always() && steps.generate.outcome == 'failure'
         with:
-          name: podcast-v3-Emma-rejected-diagnostic-only
+          name: podcast-v3-Emma-attempt1-rejected-diagnostic-only
           path: reference-candidate/
           retention-days: 3
           if-no-files-found: ignore
+  attempt2:
+    needs: attempt1
+    if: ${{ always() && !cancelled() && needs.attempt1.outputs.ready != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      CAMERA: Emma
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: CPU performance preflight before model downloads
+        id: cpu
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          lscpu
+          free -h
+          python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          timeout 30s python - <<'PY'
+          import os,time,torch,json
+          torch.set_num_threads(min(4,os.cpu_count() or 1))
+          torch.set_num_interop_threads(1)
+          with torch.inference_mode():
+              t=time.monotonic()
+              x=torch.ones((1024,1024),dtype=torch.bfloat16)
+              for _ in range(3):y=x@x
+              elapsed=time.monotonic()-t
+              assert torch.isfinite(y).all()
+          ok=elapsed<=0.5
+          print("V3_CPU_PREFLIGHT",json.dumps(dict(capability=torch.backends.cpu.get_cpu_capability(),elapsed_s=elapsed,threshold_s=0.5,eligible=ok)),flush=True)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("eligible="+str(ok).lower()+"\n")
+          PY
+      - name: Generate and validate exactly one native face
+        id: generate
+        if: steps.cpu.outputs.eligible == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.27.1 safetensors==0.5.2 Pillow==11.3.0 numpy==1.26.4 opencv-python-headless==4.11.0.86
+          python -m py_compile podcast-v3/generate_reference.py
+          mkdir portrait-refs
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/a/a7/Man_2.jpg -o portrait-refs/Alex.jpg
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/1/1f/Woman_1.jpg -o portrait-refs/Emma.jpg
+          printf '%s  %s\n' 24ba86cc4c84ef76b9430d1d0c3a33bb0f77ec7d portrait-refs/Emma.jpg | sha1sum -c -
+          test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11000000000
+          timeout 45m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --single-face --seed 340313 --out reference-candidate
+          test -s "reference-candidate/$CAMERA.png"
+          test -s reference-candidate/report.json
+          curl -fL --retry 3 --max-time 120 "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -o yunet.onnx
+          python -u podcast-v3/single_face_gate.py --candidate "reference-candidate/$CAMERA.png" --model yunet.onnx
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: steps.generate.outcome == 'success'
+        with:
+          name: podcast-v3-Emma-single-face-attempt2-review-required
+          path: reference-candidate/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Record successful artifact
+        id: ready
+        if: steps.upload.outcome == 'success'
+        run: echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.generate.outcome == 'failure'
+        with:
+          name: podcast-v3-Emma-attempt2-rejected-diagnostic-only
+          path: reference-candidate/
+          retention-days: 3
+          if-no-files-found: ignore
+  acceptance:
+    needs: [attempt1, attempt2]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      FIRST_READY: ${{ needs.attempt1.outputs.ready }}
+      SECOND_READY: ${{ needs.attempt2.outputs.ready }}
+      FIRST_ID: ${{ needs.attempt1.outputs.artifact_id }}
+      SECOND_ID: ${{ needs.attempt2.outputs.artifact_id }}
+    steps:
+      - name: Require at least one verified single-face candidate
+        run: |
+          set -euo pipefail
+          if [[ "$FIRST_READY" == true && -n "$FIRST_ID" ]]; then
+            echo "V3_EMMA_CANDIDATE_ACCEPTED artifact_id=$FIRST_ID"
+          elif [[ "$SECOND_READY" == true && -n "$SECOND_ID" ]]; then
+            echo "V3_EMMA_CANDIDATE_ACCEPTED artifact_id=$SECOND_ID"
+          else
+            echo "::error::Neither bounded attempt produced a validated single-face candidate"
+            exit 1
+          fi
