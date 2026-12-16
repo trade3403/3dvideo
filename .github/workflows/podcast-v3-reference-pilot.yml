@@ -9,10 +9,16 @@ concurrency:
   group: podcast-v3-reference-pilot
   cancel-in-progress: false
 jobs:
-  alex-reference:
+  native-reference:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        camera: [Alex, Emma, wide]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      CAMERA: ${{ matrix.camera }}
       HF_HUB_DISABLE_XET: '1'
       OMP_NUM_THREADS: '4'
       MKL_NUM_THREADS: '4'
@@ -37,15 +43,15 @@ jobs:
           curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/1/1f/Woman_1.jpg -o portrait-refs/Emma.jpg
           printf '%s  %s\n' 24ba86cc4c84ef76b9430d1d0c3a33bb0f77ec7d portrait-refs/Emma.jpg | sha1sum -c -
           test "$(df -PB1 . | awk 'NR==2 {print $4}')" -ge 11000000000
-      - name: Generate one native 1080p half-body candidate for feasibility and visual review
+      - name: Generate native 1080p camera candidate for visual review
         run: |
           set -euo pipefail
-          timeout 75m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera Alex --out reference-candidate
-          test -s reference-candidate/Alex.png
+          timeout 75m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --out reference-candidate
+          test -s "reference-candidate/$CAMERA.png"
           test -s reference-candidate/report.json
       - uses: actions/upload-artifact@v4
         with:
-          name: podcast-v3-alex-reference-candidate-not-approved
+          name: podcast-v3-${{ matrix.camera }}-reference-v2-candidate-not-approved
           path: reference-candidate/
           retention-days: 3
           if-no-files-found: error

@@ -31,13 +31,13 @@ def main():
     base="stabilityai/stable-diffusion-xl-base-1.0"
     adapter="h94/IP-Adapter"
     api=HfApi()
-    base_rev=api.model_info(base).sha
-    adapter_rev=api.model_info(adapter).sha
+    base_rev="462165984030d82259a11f4367a4eed129e94a7b"
+    adapter_rev="018e402774aeeddd60609b4ecdb7e298259dc729"
     weight="ip-adapter-plus-face_sdxl_vit-h.safetensors"
     path="sdxl_models/"+weight
     file=Path(hf_hub_download(adapter,path,revision=adapter_rev))
     meta=api.get_paths_info(adapter,paths=[path],revision=adapter_rev)[0]
-    assert meta.lfs and digest(file)==meta.lfs.sha256
+    assert meta.lfs and digest(file)==meta.lfs.sha256=="677ad8860204f7d0bfba12d29e6c31ded9beefdf3e4bbd102518357d31a292c1"
     refs={}
     crops={"Alex":(130,130,970,970),"Emma":(175,175,975,975)}
     for host,box in crops.items():
@@ -48,6 +48,8 @@ def main():
     source_records={host:dict(sha256=digest(a.refs/(host+".jpg")),source=page) for host,page in [
         ("Alex","https://commons.wikimedia.org/wiki/File:Man_2.jpg"),
         ("Emma","https://commons.wikimedia.org/wiki/File:Woman_1.jpg")]}
+    assert source_records["Alex"]["sha256"]=="b5903dc2cac8fc75b03894f3f4ace66037b2d146eaa7e6b3ea0b263aef153301"
+    assert source_records["Emma"]["sha256"]=="5da95df121c02cddb92bbe4b34bd7a0328915e83596f56e49bd8a7e759e21647"
     dtype=torch.float16 if torch.cuda.is_available() else torch.bfloat16
     torch.set_num_threads(min(4,os.cpu_count() or 1))
     print("V3_CANDIDATE_START",json.dumps(dict(camera=a.camera,base_revision=base_rev,
@@ -63,14 +65,18 @@ def main():
         pipe.enable_sequential_cpu_offload()
     else:
         pipe.to("cpu")
-    studio=("photorealistic professional podcast recording studio, dark blue gray vertical acoustic panels, "
-        "warm amber practical lights at the sides, subtle cool fill light, realistic walnut desk, "
-        "black professional broadcast dynamic microphones with articulated metal boom arms, natural skin texture, "
-        "professional eye-level camera, believable room depth, generous headroom, no text, no logos")
+    studio="Photorealistic podcast studio, eye-level, navy acoustic panels, amber lamps, walnut desk, black boom microphones, headroom, natural skin."
     prompts={
-        "Alex":"A single adult male podcast host Alex, seated waist-up, charcoal gray crew-neck sweater, shoulders and hands visible, looking slightly to camera right toward his cohost, neutral relaxed closed mouth, medium shot, "+studio,
-        "Emma":"A single adult female podcast host Emma, seated waist-up, muted cream knit sweater, shoulders and hands visible, looking slightly to camera left toward her cohost, neutral relaxed closed mouth, medium shot, "+studio,
-        "wide":"Wide two-shot of two adult podcast hosts seated across the same desk, male Alex on left in charcoal gray crew-neck sweater, female Emma on right in muted cream knit sweater, both waist-up, subtly looking toward each other, two distinct realistic microphones, "+studio}
+        "Alex":"Single male host, waist-up, charcoal sweater, looking right, hands visible, closed mouth. "+studio,
+        "Emma":"Single female host, waist-up, cream sweater, looking left, hands visible, closed mouth. "+studio,
+        "wide":"Two hosts waist-up, man left charcoal sweater, woman right cream sweater, facing each other, two microphones. "+studio}
+    negative="cartoon, waxy skin, duplicated faces, malformed hands, cropped head, watermark, text, blur"
+    token_counts={}
+    for name,tok in (("clip",pipe.tokenizer),("clip2",pipe.tokenizer_2)):
+        counts={k:len(tok(v,truncation=False,verbose=False).input_ids) for k,v in {"positive":prompts[a.camera],"negative":negative}.items()}
+        assert max(counts.values())<=tok.model_max_length,(name,counts,tok.model_max_length)
+        token_counts[name]=counts
+    print("V3_PROMPT_TOKEN_COUNTS",json.dumps(token_counts),flush=True)
     width,height=1920,1088
     options={}
     if a.camera=="wide":
@@ -88,7 +94,7 @@ def main():
         images=[refs[a.camera]]
     seed={"Alex":340301,"Emma":340302,"wide":340303}[a.camera]
     with torch.inference_mode():
-        result=pipe(prompt=prompts[a.camera],negative_prompt="illustration, cartoon, waxy skin, plastic face, duplicate face, malformed hands, distorted microphone, cropped head, text, watermark, blurry, low detail",
+        result=pipe(prompt=prompts[a.camera],negative_prompt=negative,
             width=width,height=height,num_inference_steps=16,guidance_scale=5.5,
             ip_adapter_image=images,generator=torch.Generator(device="cpu").manual_seed(seed),**options).images[0]
     assert result.size==(width,height)
@@ -99,7 +105,7 @@ def main():
     report=dict(camera=a.camera,source_records=source_records,base=base,base_revision=base_rev,
         adapter=adapter,adapter_revision=adapter_rev,adapter_sha256=meta.lfs.sha256,
         model_license_notice="SDXL Open RAIL++-M; IP-Adapter Apache-2.0; review source and output rights before use",
-        seed=seed,prompt=prompts[a.camera],steps=16,generated_size=[width,height],
+        seed=seed,prompt=prompts[a.camera],prompt_token_counts=token_counts,steps=16,generated_size=[width,height],
         candidate_size=[1920,1080],cropped_only=True,upscaled_v2=False,
         candidate_sha256=digest(candidate),raw_sha256=digest(raw),elapsed_s=time.monotonic()-started,
         identity_review=False,studio_continuity_review=False,rights_review=False,
