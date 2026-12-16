@@ -1,0 +1,116 @@
+name: Podcast V2 motion core cloud cache
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v2-motion-core.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v2-motion-core
+  cancel-in-progress: false
+jobs:
+  motion-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HF_HUB_DISABLE_XET: '1'
+      UPSTREAM_SHA: 9b294b3d0536135442ea73cb01e6cb3ca7029dd3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Restore motion core cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: motion-core
+          key: podcast-v2-liveportrait-core-9b294b3d-v1
+      - name: Download pinned official source and only five human motion checkpoints
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check huggingface_hub==0.30.2
+          mkdir -p motion-core/source
+          git init -q "$RUNNER_TEMP/liveportrait-upstream"
+          git -C "$RUNNER_TEMP/liveportrait-upstream" remote add origin https://github.com/KlingAIResearch/LivePortrait.git
+          git -C "$RUNNER_TEMP/liveportrait-upstream" fetch --depth 1 origin "$UPSTREAM_SHA"
+          test "$(git -C "$RUNNER_TEMP/liveportrait-upstream" rev-parse FETCH_HEAD)" = "$UPSTREAM_SHA"
+          git -C "$RUNNER_TEMP/liveportrait-upstream" archive "$UPSTREAM_SHA" src LICENSE | tar -xf - -C motion-core/source
+          printf '%s\n' "$UPSTREAM_SHA" > motion-core/UPSTREAM_COMMIT
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          from huggingface_hub import HfApi,hf_hub_download
+          root=Path("motion-core/source/pretrained_weights")
+          repo="KlingTeam/LivePortrait"
+          api=HfApi()
+          info=api.model_info(repo)
+          revision=info.sha
+          paths=["liveportrait/base_models/"+n+".pth" for n in ("appearance_feature_extractor","motion_extractor","spade_generator","warping_module")]+["liveportrait/retargeting_models/stitching_retargeting_module.pth"]
+          meta={x.path:x for x in api.get_paths_info(repo,paths=paths,revision=revision,repo_type="model")}
+          records=[]
+          for name in paths:
+              item=meta[name]
+              assert item.lfs is not None and item.lfs.sha256 and item.size>100000
+              downloaded=Path(hf_hub_download(repo,name,revision=revision))
+              digest=hashlib.file_digest(downloaded.open("rb"),"sha256").hexdigest() if hasattr(hashlib,"file_digest") else hashlib.sha256(downloaded.read_bytes()).hexdigest()
+              assert digest==item.lfs.sha256 and downloaded.stat().st_size==item.size
+              dst=root/name
+              dst.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(downloaded,dst)
+              records.append(dict(repo=repo,revision=revision,path=name,sha256=digest,bytes=item.size))
+              print("MOTION_CORE_WEIGHT_VERIFIED",name,item.size,digest,flush=True)
+          Path("motion-core/PROVENANCE.json").write_text(json.dumps(dict(repo=repo,revision=revision,weights=records,scope="internal research, license review pending; no InsightFace models downloaded"),indent=2))
+          assert len(list(root.rglob("*.pth")))==5 and not list(root.rglob("*.onnx"))
+          PY
+          (
+            cd motion-core
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+      - name: Verify cached payload and source syntax
+        run: |
+          set -euo pipefail
+          (cd motion-core; sha256sum -c --quiet SHA256SUMS; test "$(cat UPSTREAM_COMMIT)" = "$UPSTREAM_SHA")
+          python - <<'PY'
+          import ast,json
+          from pathlib import Path
+          root=Path("motion-core/source")
+          for f in [root/"src/live_portrait_wrapper.py",root/"src/utils/helper.py",root/"src/utils/camera.py"]:
+              ast.parse(f.read_text(encoding="utf-8"))
+          p=json.loads(Path("motion-core/PROVENANCE.json").read_text())
+          assert len(p["weights"])==5
+          assert not list((root/"pretrained_weights").rglob("*.onnx"))
+          assert "InsightFace" in (root/"LICENSE").read_text()
+          print("MOTION_CORE_SOURCE_AND_WEIGHTS_VERIFIED_NO_GPU_INFERENCE")
+          PY
+      - name: Check cache capacity without deleting other caches
+        id: budget
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bytes=$(du -sb motion-core | cut -f1)
+          used=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[].size_in_bytes' | awk '{s+=$1} END {printf "%.0f",s}')
+          echo "MOTION_CORE_BYTES=$bytes EXISTING_CACHE_BYTES=$used"
+          if (( bytes + used < 9000000000 )); then echo save=true >> "$GITHUB_OUTPUT"; else echo save=false >> "$GITHUB_OUTPUT"; fi
+      - name: Save bounded independent motion core cache
+        if: steps.cache.outputs.cache-hit != 'true' && steps.budget.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: motion-core
+          key: podcast-v2-liveportrait-core-9b294b3d-v1
+      - name: Pack for isolated GPU transfer
+        run: |
+          set -euo pipefail
+          mkdir motion-transfer
+          tar -cf motion-transfer/motion-core.tar -C motion-core .
+          (cd motion-transfer; sha256sum motion-core.tar > SHA256SUMS; cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v2-motion-core-research-bundle
+          path: motion-transfer/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
