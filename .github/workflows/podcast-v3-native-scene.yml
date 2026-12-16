@@ -26,4 +26,9 @@ jobs:
           python -m py_compile podcast-v3/*.py
           python podcast-v3/test_v3.py
           python podcast-v3/test_native_intake.py
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python podcast-v3/test_assembly.py
           echo V3_GEOMETRY_AND_TIMELINE_TESTED_NO_NATIVE_ASSETS

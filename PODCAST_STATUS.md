@@ -12,3 +12,5 @@ Core motion research uses no InsightFace detection weights; remaining model and 
 
 ## V3 implementation progress
 AV and scene CI green (7 tests). Native reference intake and independent two-face compositing now implemented. Candidate evidence must be attested by a reviewer; automated dimensions cannot establish native origin. No actual native references or approved identity/rights records yet. Unit fixtures are not production footage.
+
+Native intake and two-face tests passed (8 tests). Frame-exact assembly now binds each patch to its original camera, frame index, role and SHA256, checks pixel preservation before encoding, and refuses missing frames. Encodes and decodes a two-frame synthetic fixture in CI; full native motion and audio/subtitle mux require real V3 assets and have not yet been exercised on actual footage.
