@@ -2,7 +2,7 @@ name: Podcast V3 native reference generation pilot
 on:
   push:
     branches: [experiment/podcast-musetalk-v15]
-    paths: ['podcast-v3/generate_reference.py','.github/workflows/podcast-v3-reference-pilot.yml']
+    paths: ['podcast-v3/generate_reference.py','podcast-v3/single_face_gate.py','.github/workflows/podcast-v3-reference-pilot.yml']
 permissions:
   contents: read
 concurrency:
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        camera: [Alex]
+        camera: [Emma]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -37,7 +37,7 @@ jobs:
           free -h
           df -h .
           python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.27.1 safetensors==0.5.2 Pillow==11.3.0 numpy==1.26.4
+          python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.27.1 safetensors==0.5.2 Pillow==11.3.0 numpy==1.26.4 opencv-python-headless==4.11.0.86
           python -m py_compile podcast-v3/generate_reference.py
           mkdir portrait-refs
           curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/a/a7/Man_2.jpg -o portrait-refs/Alex.jpg
@@ -47,12 +47,21 @@ jobs:
       - name: Generate native 1080p camera candidate for visual review
         run: |
           set -euo pipefail
-          timeout 45m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --out reference-candidate
+          timeout 45m python -u podcast-v3/generate_reference.py --refs portrait-refs --camera "$CAMERA" --single-face --seed 340312 --out reference-candidate
           test -s "reference-candidate/$CAMERA.png"
           test -s reference-candidate/report.json
+          curl -fL --retry 3 --max-time 120 "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" -o yunet.onnx
+          python -u podcast-v3/single_face_gate.py --candidate "reference-candidate/$CAMERA.png" --model yunet.onnx
       - uses: actions/upload-artifact@v4
         with:
-          name: podcast-v3-${{ matrix.camera }}-reference-v2-retry-candidate-not-approved
+          name: podcast-v3-${{ matrix.camera }}-reference-v3-single-face-candidate-not-approved
+          path: reference-candidate/
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: podcast-v3-Emma-rejected-diagnostic-only
           path: reference-candidate/
           retention-days: 3
-          if-no-files-found: error
+          if-no-files-found: ignore

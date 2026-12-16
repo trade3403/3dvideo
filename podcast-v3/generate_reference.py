@@ -19,6 +19,8 @@ def main():
     p.add_argument("--refs",type=Path,required=True)
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--camera",choices=["Alex","Emma","wide"],required=True)
+    p.add_argument("--seed",type=int,default=None)
+    p.add_argument("--single-face",action="store_true")
     a=p.parse_args()
     import torch
     from PIL import Image,ImageDraw
@@ -84,6 +86,12 @@ def main():
         "Emma":"Single female host, waist-up, cream sweater, looking left, hands visible, closed mouth. "+studio,
         "wide":"Two hosts waist-up, man left charcoal sweater, woman right cream sweater, facing each other, two microphones. "+studio}
     negative="cartoon, waxy skin, duplicated faces, malformed hands, cropped head, watermark, text, blur"
+    if a.single_face:
+        if a.camera=="wide":raise ValueError("Single-face mode requires a single camera")
+        subject="woman in cream sweater" if a.camera=="Emma" else "man in charcoal sweater"
+        direction="left" if a.camera=="Emma" else "right"
+        prompts[a.camera]=f"Solo portrait, exactly one adult {subject}, seated waist-up, centered, looking {direction}, closed mouth. "+studio
+        negative+=", second person, crowd, extra head, twin, mirror, reflection, portrait on wall"
     token_counts={}
     for name,tok in (("clip",pipe.tokenizer),("clip2",pipe.tokenizer_2)):
         counts={k:len(tok(v,truncation=False,verbose=False).input_ids) for k,v in {"positive":prompts[a.camera],"negative":negative}.items()}
@@ -105,7 +113,7 @@ def main():
     else:
         pipe.set_ip_adapter_scale(0.7)
         images=[refs[a.camera]]
-    seed={"Alex":340301,"Emma":340302,"wide":340303}[a.camera]
+    seed=a.seed if a.seed is not None else {"Alex":340301,"Emma":340302,"wide":340303}[a.camera]
     import resource
     step_clock=time.monotonic()
     step_times=[]

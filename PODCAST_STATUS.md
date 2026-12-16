@@ -26,3 +26,6 @@ Emma succeeded: artifact 17040049060, SHA256 1d11d3bb8438ad59b1085659f9e59456741
 
 ## Alex retry success (49901402459)
 16/16 steps completed in 1168.92s total, peak RSS 12250256 KiB; artifact 17049771157, SHA256 d4c4845aded6cea53e927fbc16d28ebbe0e35564113899da9233517ac34a9ba4. Three native reference candidates now exist; no visual inspection yet. Archive workflow verifies exact pixel crop and fixed hashes, proposes independent face ROIs with pinned MIT YuNet model, creates comparison sheet and preserves unapproved inputs for 30 days. Human identity, studio continuity, rights and motion validation remain required. No production changes.
+
+## Archive result (49906842935)
+Three original native crops and hashes verified, 30-day archive artifact 17049761243. Alex one face (ROI 921,53,1371,503); wide two nonoverlapping faces (291,137,746,592 and 1113,173,1558,618). Emma single candidate has two high-confidence detections, so geometry is not ready despite successful archive CI. Preserve Alex and wide. Regenerate only Emma with strict solo framing, negative duplicate-person cues, seed 340312, unchanged pinned SDXL/IP-Adapter and native resolution. Require exactly one matching face at 960x540 and 1280x720 with same pinned YuNet before successful artifact upload. Failure outputs are diagnostics only. No identity or visual approval inferred. Production untouched.
