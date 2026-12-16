@@ -1,0 +1,50 @@
+[
+  {
+    "speaker": "Alex",
+    "en": "Artificial intelligence isn't just in research labs anymore. It's already changing the way we work, travel, and learn.",
+    "zh": "人工智能已不再局限于实验室，它正在改变我们的工作、出行和学习方式。",
+    "highlight": "Artificial intelligence"
+  },
+  {
+    "speaker": "Emma",
+    "en": "Exactly. My phone can summarize a long email, and navigation apps predict traffic before I even leave home.",
+    "zh": "没错。手机可以总结长邮件，导航应用甚至能在我出门前预测路况。",
+    "highlight": "predict traffic"
+  },
+  {
+    "speaker": "Alex",
+    "en": "At work, AI can organize notes, draft reports, and handle repetitive tasks, giving people more time for creative decisions.",
+    "zh": "在工作中，AI 能整理笔记、起草报告、处理重复任务，让人有更多时间进行创意决策。",
+    "highlight": "repetitive tasks"
+  },
+  {
+    "speaker": "Emma",
+    "en": "But what about privacy? These tools sometimes need personal information to make their suggestions useful.",
+    "zh": "但隐私怎么办？这些工具有时需要个人信息才能提供有用的建议。",
+    "highlight": "privacy"
+  },
+  {
+    "speaker": "Alex",
+    "en": "That's a real concern. We should check permissions, protect sensitive data, and verify important answers instead of trusting every prediction.",
+    "zh": "这确实值得关注。我们应检查权限、保护敏感数据，并核实重要答案，而不是盲信每次预测。",
+    "highlight": "sensitive data"
+  },
+  {
+    "speaker": "Emma",
+    "en": "So AI works best as a helpful assistant, not a replacement for our judgment.",
+    "zh": "所以，AI 最适合作为得力助手，而不是取代我们的判断。",
+    "highlight": "helpful assistant"
+  },
+  {
+    "speaker": "Alex",
+    "en": "Right. The biggest opportunity is combining human curiosity with smart tools to solve everyday problems.",
+    "zh": "对。最大的机会是将人的好奇心与智能工具结合，解决日常问题。",
+    "highlight": "human curiosity"
+  },
+  {
+    "speaker": "Emma",
+    "en": "And that's the future we can shape, one thoughtful choice at a time.",
+    "zh": "而这正是我们能通过每一次认真选择来塑造的未来。",
+    "highlight": "thoughtful choice"
+  }
+]
