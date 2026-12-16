@@ -302,7 +302,12 @@ def own_counts():
     return {r:{n:hits(lazy(vertices_cache[r],triangles_cache[r]),lazy(vertices_cache[n],triangles_cache[n])) for n in (clothes[r],hair[r])} for r in roles}
 def face_contacts():
     return {n:{"body":hits(lazy(vertices_cache[r],triangles_cache[r]),lazy(vertices_cache[n],triangles_cache[n])),"eye":hits(lazy(vertices_cache[r+".high-poly"],triangles_cache[r+".high-poly"]),lazy(vertices_cache[n],triangles_cache[n]))} for n,meta in grounded["facial_attachment_binding"].items() for r in (meta["role"],)}
-def assess(tick,amplitude):
+# Each character can use a different physically meaningful shoulder axis,
+# side pattern and amplitude. Zero is used only to isolate the other actor
+# during screening, never as an accepted character profile.
+ZERO={"degrees":0.,"direction":"raise","sides":"both"}
+DIRECTIONS=("raise","lower","forward","backward","raise_forward","raise_backward","lower_forward","lower_backward")
+def assess(tick,profiles):
     st=full_state(tick);f=tick/2;prior=grounded["samples"][tick-2]
     assert state_hash(st)==prior["candidate_hash"],(f,"source state mismatch")
     verts={n:vertices_cache[n] for n in mesh_names};tris={n:triangles_cache[n] for n in mesh_names};poly=dict(polygon_cache)
@@ -319,9 +324,22 @@ def assess(tick,amplitude):
                 v=rigs[r].matrix_world.to_3x3()@(p.tail-p.head)
                 lateral=Vector((v.x,v.y,0.))
                 assert lateral.length>.01,(r,side,"clavicle has no horizontal direction")
-                axis_world=lateral.normalized().cross(Vector((0,0,1))).normalized()
-                axis=(world.to_quaternion().inverted()@axis_world).normalized()
-                degrees=amplitude*shoulder_response(t["lines"],r,f)
+                lateral=lateral.normalized()
+                vertical=Vector((0,0,1))
+                front=cams["Layout."+r+"Solo"].matrix_world.to_3x3().col[2]
+                front=Vector((front.x,front.y,0.)).normalized()
+                lift=lateral.cross(vertical).normalized()
+                # Orthogonalize the forward vector against the actual
+                # clavicle direction; positive rotation moves it forward.
+                reach=lateral.cross(front)
+                assert reach.length>1e-5,(r,side,"forward axis degenerate")
+                reach.normalize()
+                axes={"raise":lift,"lower":-lift,"forward":reach,"backward":-reach,
+                      "raise_forward":(lift+reach).normalized(),"raise_backward":(lift-reach).normalized(),
+                      "lower_forward":(-lift+reach).normalized(),"lower_backward":(-lift-reach).normalized()}
+                profile=profiles[r]
+                axis=(world.to_quaternion().inverted()@axes[profile["direction"]]).normalized()
+                degrees=profile["degrees"]*shoulder_response(t["lines"],r,f) if profile["sides"] in ("both",side) else 0.
                 requested[r][side]=degrees
                 if degrees>0:compose(p,original[r][side],Quaternion(axis,math.radians(degrees)))
         after=full_state(tick,advance=False)
@@ -332,7 +350,21 @@ def assess(tick,amplitude):
         for n in mesh_names:
             a=dict(st["meshes"][n]);b=dict(after["meshes"][n])
             if n in masks:
-                assert np.array_equal(tris[n],triangles_cache[n]),(f,n,"shoulder triangle topology changed")
+                if not np.array_equal(tris[n],triangles_cache[n]):
+                    before=tris[n];after_tri=triangles_cache[n]
+                    assert len(before)==len(after_tri)
+                    # Report whether this is a real changed unordered triangle
+                    # set, or only ordering; retain the strict exact gate.
+                    a_set={tuple(sorted(map(int,tri))) for tri in before}
+                    b_set={tuple(sorted(map(int,tri))) for tri in after_tri}
+                    different=np.flatnonzero(np.any(before!=after_tri,axis=1))
+                    delta=np.linalg.norm(vertices_cache[n]-verts[n],axis=1)
+                    detail={"frame":f,"object":n,"profiles":profiles,"triangle_rows_changed":int(len(different)),
+                            "removed_triangles":len(a_set-b_set),"added_triangles":len(b_set-a_set),
+                            "examples_before":before[different[:8]].tolist(),"examples_after":after_tri[different[:8]].tolist(),
+                            "max_displacement_m":float(delta.max()),"polygon_hash_unchanged":poly.get(n)==polygon_cache.get(n) if n in poly else None}
+                    report["last_triangle_failure"]=detail
+                    raise AssertionError((f,n,"shoulder triangle topology changed",detail))
                 if n in poly:assert poly[n]==polygon_cache[n]
                 a.pop("hash");b.pop("hash")
                 r=group(n);assert np.array_equal(weight_mask(n,r),masks[n])
@@ -366,23 +398,57 @@ def assess(tick,amplitude):
         for r in roles:
             for side,p in shoulders[r].items():set_rotation(p,original[r][side])
         assert state_hash(full_state(tick,advance=False))==state_hash(st),(f,"restore drift")
+# Prior failure was at frame 1 while Emma was moving. Include that
+# frame, peak envelopes and one-second grid, but screen each actor alone
+# before testing the combined pose. Fast rejection frames first.
 screen=set(range(2,1441,48))|{2,1440,49,62}
 for r in roles:
     for lo in range(2,1441,120):
         screen.add(max(range(lo,min(1441,lo+120)),key=lambda tick:shoulder_response(t["lines"],r,tick/2)))
-report["screening"]=[];selected=None
-for amplitude in (1.5,1.,.5,.25):
-    rec={"degrees":amplitude,"samples":[],"pass":False}
-    for tick in sorted(screen):
+report["screening"]=[]
+report["screen_frames"]=[tick/2 for tick in sorted(screen)]
+report["profile_strategy"]="Independent signed world shoulder axes and bilateral/unilateral patterns; bounded fixed envelopes, no topology waiver."
+def test_profile(profiles,order,role):
+    rec={"profiles":profiles,"role":role,"sample_count":0,"pass":False}
+    max_motion={}
+    for tick in order:
+        report.pop("last_triangle_failure",None)
         try:
-            row=assess(tick,amplitude);rec["samples"].append(row)
-            if not row["pass"]:break
-        except AssertionError as e:rec["error"]=str(e);rec["error_frame"]=tick/2;break
-    rec["pass"]=len(rec["samples"])==len(screen) and all(x["pass"] for x in rec["samples"])
+            row=assess(tick,profiles)
+            rec["sample_count"]+=1
+            for n,v in row["motion"].items():max_motion[n]=max(max_motion.get(n,0.),v)
+            if not row["pass"]:
+                rec["rejected_sample"]=row
+                break
+        except AssertionError as e:
+            rec["error"]=str(e);rec["error_frame"]=tick/2
+            if "last_triangle_failure" in report:rec["triangle_failure"]=report["last_triangle_failure"]
+            break
+    rec["max_motion_m"]=max_motion
+    moving=roles if role=="combined" else (role,)
+    rec["pass"]=rec["sample_count"]==len(order) and "rejected_sample" not in rec and "error" not in rec and all(max_motion.get(n,0.)>.0005 for r in moving for n in (r,clothes[r]))
     report["screening"].append(rec);save()
-    if rec["pass"]:selected=amplitude;break
-assert selected is not None,"No safe shoulder response at measured screen poses"
-report["selected_degrees"]=selected;save()
+    return rec["pass"]
+selected={}
+for r in roles:
+    other=next(x for x in roles if x!=r)
+    # Challenge frame 1 first, then the highest activity samples. A role
+    # may need unilateral rather than symmetrical elevation.
+    order=[2]+sorted(screen-{2},key=lambda tick:(-shoulder_response(t["lines"],r,tick/2),tick))
+    candidates=[{"degrees":a,"direction":direction,"sides":side}
+                for side in ("both","L","R")
+                for a in (1.5,1.,.5,.25)
+                for direction in DIRECTIONS]
+    for candidate in candidates:
+        profiles={r:candidate,other:ZERO}
+        if test_profile(profiles,order,r):
+            selected[r]=candidate
+            report["selected_profiles"]=dict(selected);save()
+            break
+    assert r in selected,(r,"No safe nonzero shoulder profile at measured screen poses")
+assert test_profile(selected,sorted(screen),"combined"),"Independent shoulder profiles failed combined screen"
+report["selected_profiles"]=selected
+report["selected_degrees"]={r:p["degrees"] for r,p in selected.items()};save()
 for tick in range(2,1441):
     try:row=assess(tick,selected)
     except Exception as e:
@@ -392,6 +458,8 @@ for tick in range(2,1441):
     report["samples"].append(row);report["exact_trial_matches"]+=1
     if tick%120==0:save();print("TRIO_BODY_TRIAL",tick/2,flush=True)
 report["max_motion_m"]={n:max(x["motion"][n] for x in report["samples"]) for n in masks}
+report["max_half_frame_angle_step_deg"]=max(abs(a["requested_degrees"][r][side]-b["requested_degrees"][r][side]) for a,b in zip(report["samples"],report["samples"][1:]) for r in roles for side in sides)
+assert report["max_half_frame_angle_step_deg"]<.1
 assert all(report["max_motion_m"][r]>.0005 and report["max_motion_m"][clothes[r]]>.0005 for r in roles)
 for r in roles:
     for side,p in shoulders[r].items():
@@ -497,5 +565,5 @@ corr=float(np.corrcoef(x,y)[0,1]);assert math.isfinite(corr) and corr>.95
 assert sha(source)==report["source_blend_sha256"] and sha(blend)==report["blend_sha256"] and sha(schedule)==report["motion_schedule_sha256"] and sha(preview_source)==report["preview_audio_sha256"] and sha(subtitle)==report["source_subtitle_sha256"] and material_signature()==material_before
 report.update(diagnostic_pass=True,frame_count=288,duration_seconds=12,fps=24,width=480,height=270,cycles_samples=8,exact_render_state_matches=288,
 video={"file":video.name,"sha256":sha(video),"bytes":video.stat().st_size,"video_frames":288,"video_duration":float(v["duration"]),"audio_duration":float(a["duration"]),"decoded_audio_samples":len(decoded)//2,"decoded_audio_correlation":corr},
-limitations="Shoulder/clavicle elevation is a respiration-like motion proxy, not anatomical thoracic expansion or full-body weight shift. Phase-separated cycles and dialogue envelopes use bounded candidate rotations. Source head, eye, arm local channels, facial and oral animation preserved; non-target geometry and source gaze contact counts exactly protected, original same-frame collision and geometry gates retained. Original full 30s PCM/timeline are unavailable; only the original exact 12s PCM is played. The motion schedule is derived from the byte-identical subtitle and frozen scene cues, validated against all original per-half-frame scene hashes during the full geometry regression. This is a preview-only candidate, not full chapter audio recovery or a production replacement. No continuous collision, calibrated gaze, phoneme, artistic, listening or production approval.")
+limitations="Shoulder/clavicle elevation is a respiration-like motion proxy, not anatomical thoracic expansion or full-body weight shift. Phase-separated cycles and dialogue envelopes use independently screened bounded signed shoulder axes and bilateral/unilateral profiles, with adjacent half-frame requested-angle steps below 0.1 degrees. Source head, eye, arm local channels, facial and oral animation preserved; non-target geometry and source gaze contact counts exactly protected, original same-frame collision and geometry gates retained. Original full 30s PCM/timeline are unavailable; only the original exact 12s PCM is played. The motion schedule is derived from the byte-identical subtitle and frozen scene cues, validated against all original per-half-frame scene hashes during the full geometry regression. This is a preview-only candidate, not full chapter audio recovery or a production replacement. No continuous collision, calibrated gaze, phoneme, artistic, listening or production approval.")
 save()
