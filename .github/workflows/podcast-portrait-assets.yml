@@ -1,0 +1,48 @@
+name: Podcast synthetic portrait pilot assets
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-portrait-assets.yml','podcast/portrait_pilot.py']
+permissions:
+  contents: read
+concurrency:
+  group: podcast-portrait-assets
+  cancel-in-progress: false
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download documented synthetic portraits and verify image data
+        run: |
+          set -euo pipefail
+          mkdir portrait-assets
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/a/a7/Man_2.jpg -o portrait-assets/Alex.jpg
+          curl -fL --retry 3 --max-time 120 -A 'PodcastResearchPilot/1.0 (trade3403/3dvideo)' https://upload.wikimedia.org/wikipedia/commons/1/1f/Woman_1.jpg -o portrait-assets/Emma.jpg
+          printf '%s  %s\n' 24ba86cc4c84ef76b9430d1d0c3a33bb0f77ec7d portrait-assets/Emma.jpg | sha1sum -c -
+          python -m pip install Pillow==11.3.0
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from PIL import Image
+          root=Path("portrait-assets")
+          sources={}
+          for host,page in [("Alex","Man_2.jpg"),("Emma","Woman_1.jpg")]:
+              f=root/(host+".jpg")
+              with Image.open(f) as im:
+                  assert im.format=="JPEG" and im.size==(1024,1024)
+                  im.verify()
+              sources[host]=dict(file=f.name,sha256=hashlib.sha256(f.read_bytes()).hexdigest(),source="https://commons.wikimedia.org/wiki/File:"+page,author="Owlsmcgee",license_notice="PD-algorithm; jurisdiction and derivative-work caveats apply",synthetic=True,internal_test_only=True)
+          (root/"sources.json").write_text(json.dumps(sources,indent=2))
+          PY
+          python -m py_compile podcast/portrait_pilot.py
+          cp podcast/portrait_pilot.py portrait-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-static-portrait-pilot-input
+          path: portrait-assets/
+          retention-days: 3
+          if-no-files-found: error
