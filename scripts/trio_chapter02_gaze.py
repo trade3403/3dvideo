@@ -173,11 +173,33 @@ hair={"Alex":"Alex.short01","Emma":"Emma.long01"}
 report={k:False for k in flags}
 report.update(diagnostic_pass=False,candidate_saved=False,story_id=t["story_id"],source_blend_sha256=sha(source),source_head_report_sha256=sha("head/output/report.json"),timeline_sha256=sha("story/timeline.json"),audio_sha256=sha("story/dialogue.wav"),samples=[],images=[],exact_trial_matches=0,exact_keyed_matches=0,exact_reloaded_state_matches=0)
 def save():(out/"report.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+save()
 sides=("L","R");eyes={r:r+".high-poly" for r in roles}
 def bind():
     return {r:{side:rigs[r].pose.bones["eye."+side] for side in sides} for r in roles}
 eye_bones=bind()
+def channel_name(p):
+    return "rotation_quaternion" if p.rotation_mode=="QUATERNION" else "rotation_axis_angle" if p.rotation_mode=="AXIS_ANGLE" else "rotation_euler"
+def get_rotation(p):
+    return list(getattr(p,channel_name(p)))
+def set_rotation(p,values):
+    setattr(p,channel_name(p),values)
+def compose(p,original,q):
+    if p.rotation_mode=="QUATERNION":
+        p.rotation_quaternion=Quaternion(original)@q
+    elif p.rotation_mode=="AXIS_ANGLE":
+        angle0,*axis0=original
+        base=Quaternion(Vector(axis0),angle0) if Vector(axis0).length>1e-12 else Quaternion()
+        axis,angle1=(base@q).to_axis_angle()
+        p.rotation_axis_angle=(angle1,*axis)
+    else:
+        from mathutils import Euler
+        base=Euler(original,p.rotation_mode)
+        p.rotation_euler=(base.to_quaternion()@q).to_euler(p.rotation_mode,base)
 s.frame_set(1);bpy.context.view_layer.update()
+original_modes={r:{side:p.rotation_mode for side,p in eye_bones[r].items()} for r in roles}
+report["eye_rotation_modes"]=original_modes
+save()
 def masks_for(n,r):
     o=bpy.data.objects[n];ids={g.index for g in o.vertex_groups if g.name in {p.name for p in eye_bones[r].values()}}
     ev=o.evaluated_get(bpy.context.evaluated_depsgraph_get());m=ev.to_mesh()
@@ -189,7 +211,7 @@ for r in roles:
     o=bpy.data.objects[eyes[r]]
     assert not o.hide_render and any(m.type=="ARMATURE" and m.object==rigs[r] for m in o.modifiers)
     assert all(p.bone.use_deform and not p.constraints and not p.children for p in eye_bones[r].values())
-    assert all(p.rotation_mode=="QUATERNION" for p in eye_bones[r].values()),(r,"eye mode")
+    assert all(p.rotation_mode in ("QUATERNION","AXIS_ANGLE","XYZ","XZY","YXZ","YZX","ZXY","ZYX") for p in eye_bones[r].values()),(r,"unsupported eye mode")
     geom(o)
     p=vertices_cache[o.name]
     eye_masks[r]={}
@@ -220,9 +242,11 @@ def head_mats():return {r:np.array(rigs[r].matrix_world@rigs[r].pose.bones["head
 def own_counts():
     return {r:{n:hits(lazy(vertices_cache[r],triangles_cache[r]),lazy(vertices_cache[n],triangles_cache[n])) for n in (clothes[r],hair[r])} for r in roles}
 def channels():
-    return {r:{side:list(p.rotation_quaternion) for side,p in eye_bones[r].items()} for r in roles}
+    return {r:{side:get_rotation(p) for side,p in eye_bones[r].items()} for r in roles}
 def target_paths(r):
-    return {p.path_from_id("rotation_quaternion"):side for side,p in eye_bones[r].items()}
+    return {p.path_from_id(channel_name(p)):side for side,p in eye_bones[r].items()}
+def all_eye_rotation_paths(r):
+    return {p.path_from_id(name) for p in eye_bones[r].values() for name in ("rotation_quaternion","rotation_axis_angle","rotation_euler")}
 def action_curves(ob):
     ad=ob.animation_data
     if ad is None or ad.action is None:return []
@@ -244,8 +268,8 @@ def snapshot_actions():
             "face":curve_digest(bodies[r].data.shape_keys),"clothes":curve_digest(bpy.data.objects[clothes[r]]),"hair":curve_digest(bpy.data.objects[hair[r]]),"dental":curve_digest(new[r].data.shape_keys),"tongue":curve_digest(bpy.data.objects[r+".story_tongue"].data.shape_keys)}
     return result
 for r in roles:
-    assert not any(fc.data_path in target_paths(r) for fc in action_curves(rigs[r]))
-    assert not any(fc.data_path in target_paths(r) for fc in rigs[r].animation_data.drivers)
+    assert not any(fc.data_path in all_eye_rotation_paths(r) for fc in action_curves(rigs[r]))
+    assert not any(fc.data_path in all_eye_rotation_paths(r) for fc in rigs[r].animation_data.drivers)
 original_actions=snapshot_actions()
 report["protected_action_hashes"]=original_actions
 def norm(v):
@@ -258,7 +282,7 @@ def assess(tick):
     verts={n:vertices_cache[n] for n in mesh_names};tris={n:triangles_cache[n] for n in mesh_names}
     face=expr();heads=head_mats();own0=own_counts()
     assert own0==prior["own_contacts_after"]
-    original={r:{side:p.rotation_quaternion.copy() for side,p in eye_bones[r].items()} for r in roles}
+    original=channels()
     gaze={};centers={r:{side:Vector(verts[eyes[r]][mask].mean(0)) for side,mask in eye_masks[r].items()} for r in roles}
     targets={r:(centers[r]["L"]+centers[r]["R"])*.5 for r in roles}
     targets["Pip"]=Vector(np.concatenate([verts["Robot.Eye.L"],verts["Robot.Eye.R"]]).mean(0))
@@ -277,7 +301,7 @@ def assess(tick):
                 world=rigs[r].matrix_world@p.matrix
                 axis=norm(world.to_quaternion().inverted()@world_axis)
                 q=Quaternion(axis,math.radians(degrees))
-                p.rotation_quaternion=original[r][side]@q
+                if degrees>0.:compose(p,original[r][side],q)
                 gaze[r]["eyes"][side]={"proxy_before_deg":angle(front,aim),"requested_deg":degrees,"center":list(center),"target_point":list(targets[target]) if target else None,"front":list(front),"aim":list(aim),"matrix_before":np.array(world).tolist()}
         after=full_state(tick,advance=False)
         assert expr()==face and head_mats()==heads and material_signature()==material_before
@@ -334,7 +358,7 @@ def assess(tick):
         return {"frame":f,"candidate_hash":state_hash(after),"rotation_channels":channels(),"gaze":gaze,"motion":motion,"facial_hash":state_hash(face),"head_hash":state_hash(heads),"body_non_eye_drift":max_body_drift,"dental_exact":dental_exact,"protected_mesh_pass":True,"cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env,"raw_oral":oral,"own_contact_pass":own_ok,"own_contacts_before":own0,"own_contacts_after":own,"contacts":contact,"actual_x_gaps":gaps,"wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"closeup_pass":close_ok,"pass":gate}
     finally:
         for r in roles:
-            for side,p in eye_bones[r].items():p.rotation_quaternion=original[r][side]
+            for side,p in eye_bones[r].items():set_rotation(p,original[r][side])
         assert state_hash(full_state(tick,advance=False))==state_hash(st),(f,"restore drift")
 for tick in range(2,1441):
     try:row=assess(tick)
@@ -351,8 +375,8 @@ assert all(v>3 for q in report["max_eye_rotation_deg"].values() for v in q.value
 for r in roles:
     for side,p in eye_bones[r].items():
         for row in report["samples"]:
-            p.rotation_quaternion=row["rotation_channels"][r][side]
-            assert p.keyframe_insert(data_path="rotation_quaternion",frame=row["frame"],group=p.name)
+            set_rotation(p,row["rotation_channels"][r][side])
+            assert p.keyframe_insert(data_path=channel_name(p),frame=row["frame"],group=p.name)
     for fc in action_curves(rigs[r]):
         if fc.data_path not in target_paths(r):continue
         side=target_paths(r)[fc.data_path];assert len(fc.keyframe_points)==1439
@@ -361,14 +385,18 @@ for r in roles:
         fc.update()
 def verify_curves():
     assert snapshot_actions()==original_actions,"protected source animation drift"
+    assert {r:{side:p.rotation_mode for side,p in eye_bones[r].items()} for r in roles}==original_modes
+    total=0
     for r in roles:
         fc=[c for c in action_curves(rigs[r]) if c.data_path in target_paths(r)]
-        assert len(fc)==8
+        expected={(path,i) for path,side in target_paths(r).items() for i in range(len(report["samples"][0]["rotation_channels"][r][side]))}
+        assert len(fc)==len(expected) and {(c.data_path,c.array_index) for c in fc}==expected
+        total+=len(fc)
         for c in fc:
             side=target_paths(r)[c.data_path];assert len(c.keyframe_points)==1439
             for k,row in zip(c.keyframe_points,report["samples"]):
                 assert float(k.co.x)==row["frame"] and float(k.co.y)==row["rotation_channels"][r][side][c.array_index] and k.interpolation=="LINEAR"
-    return {"roles":2,"eyes":4,"channels":16,"keys_per_channel":1439}
+    return {"roles":2,"eyes":4,"channels":total,"keys_per_channel":1439,"rotation_modes":original_modes}
 report["keyed_channels"]=verify_curves()
 def verify_sample(tick):
     row=report["samples"][tick-2];state=full_state(tick)
