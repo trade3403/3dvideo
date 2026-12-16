@@ -1,0 +1,57 @@
+name: Podcast V3 native candidate archive and face proposals
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v3/archive_candidates.py','.github/workflows/podcast-v3-candidate-archive.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v3-candidate-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49901402459
+          name: podcast-v3-Alex-reference-v2-retry-candidate-not-approved
+          path: inputs/Alex
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49884829814
+          name: podcast-v3-Emma-reference-v2-candidate-not-approved
+          path: inputs/Emma
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49884829814
+          name: podcast-v3-wide-reference-v2-candidate-not-approved
+          path: inputs/wide
+      - name: Verify exact original images and propose independent face regions
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check numpy==1.26.4 opencv-python-headless==4.11.0.86 Pillow==11.3.0
+          curl -fL --retry 3 --max-time 120 'https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx' -o yunet.onnx
+          curl -fL --retry 3 --max-time 120 'https://raw.githubusercontent.com/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/LICENSE' -o yunet-LICENSE
+          printf '%s  %s\n' 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 yunet.onnx | sha256sum -c -
+          python -m py_compile podcast-v3/archive_candidates.py
+          python -u podcast-v3/archive_candidates.py --inputs inputs --model yunet.onnx --license yunet-LICENSE --out candidate-archive
+          (cd candidate-archive; find . -type f -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS)
+          mv SHA256SUMS candidate-archive/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v3-native-three-camera-review-required
+          path: candidate-archive/
+          retention-days: 30
+          if-no-files-found: error
