@@ -1,0 +1,24 @@
+name: Podcast V3 AV quality tests
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v3/av_quality.py','podcast-v3/test_av_quality.py','.github/workflows/podcast-v3-av-quality.yml']
+permissions:
+  contents: read
+jobs:
+  av:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ensure FFmpeg and run loudness and timestamp tests
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 -m py_compile podcast-v3/av_quality.py
+          python3 podcast-v3/test_av_quality.py
