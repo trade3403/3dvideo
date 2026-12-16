@@ -205,7 +205,7 @@ def masks_for(n,r):
     ev=o.evaluated_get(bpy.context.evaluated_depsgraph_get());m=ev.to_mesh()
     try:return np.array([any(x.group in ids and x.weight>1e-8 for x in v.groups) for v in m.vertices],dtype=bool)
     finally:ev.to_mesh_clear()
-masks={};eye_masks={};front_local={}
+masks={};eye_masks={};front_local={};facial_attachment_masks={};eye_all_masks={};facial_attachments={r:[] for r in roles}
 report["eye_binding"]={}
 for r in roles:
     o=bpy.data.objects[eyes[r]]
@@ -233,7 +233,22 @@ for r in roles:
         front_local[r]=(head.to_quaternion().inverted()@world_front).normalized()
     assert not np.any(eye_masks[r]["L"]&eye_masks[r]["R"])
     masks[r]=masks_for(r,r)
+    eye_all_masks[r]=masks_for(eyes[r],r)
+    assert len(eye_all_masks[r])==len(p) and all(not np.any(mask&~eye_all_masks[r]) for mask in eye_masks[r].values())
+    # Explicit, narrowly scoped face accessory dependency: only official,
+    # render-visible eyelash/brow meshes with actual eye-bone weights may move.
+    # Other accessories, hidden legacy eyes, clothes and hair remain protected.
+    for n in mesh_names:
+        if not n.startswith(r+".") or n not in (r+".eyelashes01",r+".eyebrow001"):continue
+        ob=bpy.data.objects[n]
+        assert not ob.hide_render and any(m.type=="ARMATURE" and m.object==rigs[r] for m in ob.modifiers),(n,"face accessory binding")
+        geom(ob);mask=masks_for(n,r)
+        assert len(mask)==len(vertices_cache[n])
+        facial_attachments[r].append(n)
+        facial_attachment_masks[n]=mask
     report["eye_binding"][r]={"mesh":o.name,"bone_names":[p.name for p in eye_bones[r].values()],"vertices_per_eye":{k:int(v.sum()) for k,v in eye_masks[r].items()},"body_eye_weight_vertices":int(masks[r].sum()),"head_local_forward_proxy":list(front_local[r])}
+report["facial_attachment_binding"]={n:{"role":r,"vertices":len(facial_attachment_masks[n]),"eye_weighted_vertices":int(facial_attachment_masks[n].sum()),"mask_sha256":hashlib.sha256(facial_attachment_masks[n].tobytes()).hexdigest()} for r in roles for n in facial_attachments[r]}
+assert "Alex.eyelashes01" in facial_attachment_masks and facial_attachment_masks["Alex.eyelashes01"].any(),("observed lash change is not supported by actual eye weights",report["facial_attachment_binding"])
 save()
 def expr():
     dg=bpy.context.evaluated_depsgraph_get()
@@ -248,6 +263,7 @@ def target_paths(r):
 def all_eye_rotation_paths(r):
     return {p.path_from_id(name) for p in eye_bones[r].values() for name in ("rotation_quaternion","rotation_axis_angle","rotation_euler")}
 def action_curves(ob):
+    if ob is None:return []
     ad=ob.animation_data
     if ad is None or ad.action is None:return []
     assert ad.action_slot
@@ -265,7 +281,7 @@ def snapshot_actions():
         assert ad and ad.action and ad.action_slot and not any(not n.mute for n in ad.nla_tracks)
         result[r]={"action":ad.action.name_full,"slot":ad.action_slot.identifier,"curves":curve_digest(rig,target_paths(r)),
             "drivers":state_hash([(fc.data_path,fc.array_index,fc.driver.expression) for fc in ad.drivers]),"nla":state_hash([(n.name,n.mute) for n in ad.nla_tracks]),
-            "face":curve_digest(bodies[r].data.shape_keys),"clothes":curve_digest(bpy.data.objects[clothes[r]]),"hair":curve_digest(bpy.data.objects[hair[r]]),"dental":curve_digest(new[r].data.shape_keys),"tongue":curve_digest(bpy.data.objects[r+".story_tongue"].data.shape_keys)}
+            "face":curve_digest(bodies[r].data.shape_keys),"face_accessory_actions":{n:{"object":curve_digest(bpy.data.objects[n]),"shape_keys":curve_digest(bpy.data.objects[n].data.shape_keys)} for n in facial_attachments[r]},"clothes":curve_digest(bpy.data.objects[clothes[r]]),"hair":curve_digest(bpy.data.objects[hair[r]]),"dental":curve_digest(new[r].data.shape_keys),"tongue":curve_digest(bpy.data.objects[r+".story_tongue"].data.shape_keys)}
     return result
 for r in roles:
     assert not any(fc.data_path in all_eye_rotation_paths(r) for fc in action_curves(rigs[r]))
@@ -282,6 +298,15 @@ def assess(tick):
     verts={n:vertices_cache[n] for n in mesh_names};tris={n:triangles_cache[n] for n in mesh_names}
     face=expr();heads=head_mats();own0=own_counts()
     assert own0==prior["own_contacts_after"]
+    def accessory_contacts():
+        return {n:{"body":hits(lazy(vertices_cache[r],triangles_cache[r]),lazy(vertices_cache[n],triangles_cache[n])),
+                   "eye":hits(lazy(vertices_cache[eyes[r]],triangles_cache[eyes[r]]),lazy(vertices_cache[n],triangles_cache[n]))} for r in roles for n in facial_attachments[r]}
+    accessory_contacts_before=accessory_contacts()
+    for r in roles:
+        assert np.array_equal(masks_for(r,r),masks[r])
+        assert np.array_equal(masks_for(eyes[r],r),eye_all_masks[r])
+        for n in facial_attachments[r]:
+            assert np.array_equal(masks_for(n,r),facial_attachment_masks[n]),(f,n,"source weight mask drift")
     original=channels()
     gaze={};centers={r:{side:Vector(verts[eyes[r]][mask].mean(0)) for side,mask in eye_masks[r].items()} for r in roles}
     targets={r:(centers[r]["L"]+centers[r]["R"])*.5 for r in roles}
@@ -306,17 +331,32 @@ def assess(tick):
         after=full_state(tick,advance=False)
         assert expr()==face and head_mats()==heads and material_signature()==material_before
         assert all(st[k]==after[k] for k in ("cameras","lights","visible","camera"))
-        max_body_drift=0.;motion={}
+        max_body_drift=0.;motion={};accessory_motion={};eye_unweighted_drift={}
         for n in mesh_names:
             x=dict(st["meshes"][n]);y=dict(after["meshes"][n]);r=group(n)
-            if r in roles and n in (r,eyes[r]):
-                assert np.array_equal(tris[n],triangles_cache[n])
+            if r in roles and (n in (r,eyes[r]) or (n in facial_attachment_masks and facial_attachment_masks[n].any())):
+                assert np.array_equal(tris[n],triangles_cache[n]),(f,n,"eye dependency triangle topology changed")
                 x.pop("hash");y.pop("hash")
             assert x==y,(f,n,"protected mesh changed")
+            if n in facial_attachment_masks:
+                mask=facial_attachment_masks[n]
+                assert np.array_equal(masks_for(n,r),mask),(f,n,"posed eye mask drift")
+                delta=np.linalg.norm(vertices_cache[n]-verts[n],axis=1)
+                assert len(delta)==len(mask)
+                outside=float(delta[~mask].max()) if (~mask).any() else 0.
+                maximum=float(delta.max())
+                accessory_motion[n]={"max_m":maximum,"non_eye_weighted_max_m":outside,"eye_weighted_vertices":int(mask.sum())}
+                assert outside<1e-5 and maximum<.005,(f,n,"accessory motion outside bounds",accessory_motion[n])
+        accessory_contacts_after=accessory_contacts()
         for r in roles:
             delta=np.linalg.norm(vertices_cache[r]-verts[r],axis=1)
             assert masks[r].shape==delta.shape
             if (~masks[r]).any():max_body_drift=max(max_body_drift,float(delta[~masks[r]].max()))
+            assert np.array_equal(masks_for(r,r),masks[r]) and np.array_equal(masks_for(eyes[r],r),eye_all_masks[r])
+            ed=np.linalg.norm(vertices_cache[eyes[r]]-verts[eyes[r]],axis=1)
+            em=eye_all_masks[r]
+            eye_unweighted_drift[r]=float(ed[~em].max()) if (~em).any() else 0.
+            assert eye_unweighted_drift[r]<1e-5,(f,r,"unweighted eye mesh drift")
             motion[r]={}
             for side,p in eye_bones[r].items():
                 row=gaze[r]["eyes"][side];B=np.array(row["matrix_before"]);A=np.array(rigs[r].matrix_world@p.matrix);D=A@np.linalg.inv(B);R=D[:3,:3]
@@ -355,7 +395,7 @@ def assess(tick):
         dental_exact=all(st["meshes"][n]==after["meshes"][n] for n in oral_names)
         own_ok=all(own[r][n]<=own0[r][n] for r in roles for n in own[r])
         gate=bool(dental_exact and checks==464 and cross==env==0 and all(v==[0,0,0] for v in oral.values()) and own_ok and min(gaps.values())>=.06 and all(0<=v["clearance"]<=.002 for q in contact.values() for v in q.values()) and wm>.035 and pm>.035 and intr<-.01 and close_ok)
-        return {"frame":f,"candidate_hash":state_hash(after),"rotation_channels":channels(),"gaze":gaze,"motion":motion,"facial_hash":state_hash(face),"head_hash":state_hash(heads),"body_non_eye_drift":max_body_drift,"dental_exact":dental_exact,"protected_mesh_pass":True,"cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env,"raw_oral":oral,"own_contact_pass":own_ok,"own_contacts_before":own0,"own_contacts_after":own,"contacts":contact,"actual_x_gaps":gaps,"wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"closeup_pass":close_ok,"pass":gate}
+        return {"frame":f,"candidate_hash":state_hash(after),"rotation_channels":channels(),"gaze":gaze,"motion":motion,"facial_hash":state_hash(face),"head_hash":state_hash(heads),"body_non_eye_drift":max_body_drift,"eye_nonweighted_drift":eye_unweighted_drift,"facial_attachment_motion":accessory_motion,"facial_attachment_contacts_before":accessory_contacts_before,"facial_attachment_contacts_after":accessory_contacts_after,"dental_exact":dental_exact,"protected_mesh_pass":True,"cross_pair_checks":checks,"cross_triangle_pairs":cross,"environment_triangle_pairs":env,"raw_oral":oral,"own_contact_pass":own_ok,"own_contacts_before":own0,"own_contacts_after":own,"contacts":contact,"actual_x_gaps":gaps,"wide_margin":wm,"pip_margin":pm,"pip_human_max_x":intr,"closeup_pass":close_ok,"pass":gate}
     finally:
         for r in roles:
             for side,p in eye_bones[r].items():set_rotation(p,original[r][side])
@@ -414,6 +454,10 @@ bodies={r:bpy.data.objects[r] for r in roles}
 rigs={r:next(m.object for m in bodies[r].modifiers if m.type=="ARMATURE") for r in roles}
 eye_bones=bind();cams={n:bpy.data.objects[n] for n in camera_names}
 assert verify_curves()==report["keyed_channels"]
+for r in roles:
+    assert np.array_equal(masks_for(r,r),masks[r]) and np.array_equal(masks_for(eyes[r],r),eye_all_masks[r])
+    for n in facial_attachments[r]:
+        assert np.array_equal(masks_for(n,r),facial_attachment_masks[n]),(n,"eye accessory weight mask reload drift")
 for tick in range(2,1441):
     verify_sample(tick);report["exact_reloaded_state_matches"]+=1
     if tick%240==0:save()
@@ -474,5 +518,5 @@ corr=float(np.corrcoef(x,y)[0,1]);assert math.isfinite(corr) and corr>.95
 assert sha(source)==report["source_blend_sha256"] and sha(blend)==report["blend_sha256"] and sha("story/timeline.json")==report["timeline_sha256"] and sha("story/dialogue.wav")==report["audio_sha256"] and material_signature()==material_before
 report.update(diagnostic_pass=True,frame_count=288,duration_seconds=12,fps=24,width=480,height=270,cycles_samples=8,exact_render_state_matches=288,
 video={"file":video.name,"sha256":sha(video),"bytes":video.stat().st_size,"video_frames":288,"video_duration":float(v["duration"]),"audio_duration":float(a["duration"]),"decoded_audio_samples":len(decoded)//2,"decoded_audio_correlation":corr},
-limitations="Dialogue-selected binocular gaze uses actual eye bone transforms and visible weighted MPFB eye geometry; head-local camera-front axis is a proxy, not measured optical gaze or anatomical fixation. Both visible eyes must move and improve proxy target angle. Source head, arm, face, dental, tongue and garment correction actions preserved, exact oral geometry inherits source 34-component dental gates, raw oral/cross/environment and own clothing/hair counts rechecked at every half-frame. No new breath, blink, expression, phoneme, continuous collision, artistic, listening or production acceptance.")
+limitations="Dialogue-selected binocular gaze uses actual eye bone transforms and visible weighted MPFB eye geometry; head-local camera-front axis is a proxy, not measured optical gaze or anatomical fixation. Both visible eyes must move and improve proxy target angle. Source head, arm, face, dental, tongue and garment correction actions preserved; official visible lash/brow meshes may follow existing eye-bone weights only, with unchanged topology, material, transform, and non-eye-weighted displacement below 10 micrometers, total accessory displacement below 5mm. Eye/body accessory BVH contacts are separately recorded diagnostics, not signed penetration or new acceptance gates; exact oral geometry inherits source 34-component dental gates, raw oral/cross/environment and own clothing/hair counts rechecked at every half-frame. No new breath, blink, expression, phoneme, continuous collision, artistic, listening or production acceptance.")
 save()
