@@ -261,6 +261,42 @@ def descendants(p):
     return {p.name}|{q.name for q in p.children_recursive}
 s.frame_set(1);bpy.context.view_layer.update()
 assert state_hash(full_state(2))==grounded["samples"][0]["candidate_hash"]
+# Isolate hair from shoulder motion; the frozen original pose must
+# be reproduced exactly before each candidate and during replay.
+hair_rigs={};hair_bindings={}
+for r in roles:
+    src=rigs[r];ob=bpy.data.objects[hair[r]]
+    mods=[m for m in ob.modifiers if m.type=="ARMATURE"]
+    assert len(mods)==1 and mods[0].object==src
+    ad=src.animation_data
+    assert ad and ad.action and ad.action_slot and not ad.drivers and not ad.nla_tracks
+    clone=src.copy();clone.data=src.data.copy();clone.name=r+".ShoulderProtectedHairRig"
+    src.users_collection[0].objects.link(clone);clone.hide_render=True
+    ca=clone.animation_data
+    assert ca and ca.action==ad.action and not ca.drivers and not ca.nla_tracks
+    slot_id=ad.action_slot.identifier
+    ca.action=ad.action.copy()
+    ca.action_slot=next(slot for slot in ca.action.slots if slot.identifier==slot_id)
+    assert ca.action!=ad.action and curve_digest(clone)==curve_digest(src)
+    assert all(np.array_equal(np.array(p.bone.matrix_local),np.array(src.pose.bones[p.name].bone.matrix_local)) for p in clone.pose.bones)
+    mods[0].object=clone
+    hair_rigs[r]=clone
+    hair_bindings[r]={"clone":clone.name,"source":src.name,"mesh":ob.name,"modifier":mods[0].name,"action":ca.action.name_full,"slot":slot_id,"base_curves":curve_digest(clone)}
+report["hair_isolation"]=hair_bindings;save()
+assert state_hash(full_state(2))==grounded["samples"][0]["candidate_hash"],"hair isolation changed frozen initial scene"
+def verify_hair_binding(at_baseline=False):
+    for r in roles:
+        src=rigs[r];clone=hair_rigs[r];meta=hair_bindings[r]
+        assert clone.hide_render and clone.name==meta["clone"] and src.name==meta["source"]
+        assert bpy.data.objects[hair[r]].modifiers[meta["modifier"]].object==clone
+        assert clone.animation_data.action.name_full==meta["action"] and clone.animation_data.action_slot.identifier==meta["slot"]
+        assert clone.animation_data.action!=src.animation_data.action
+        assert np.array_equal(np.array(src.matrix_world),np.array(clone.matrix_world))
+        for p in clone.pose.bones:
+            if at_baseline or p.name not in affected[r]:
+                assert np.array_equal(np.array(p.matrix),np.array(src.pose.bones[p.name].matrix)),(r,p.name,"hair rig source pose drift")
+        for n in mesh_names:
+            if n!=hair[r]:assert all(m.type!="ARMATURE" or m.object!=clone for m in bpy.data.objects[n].modifiers)
 modes={r:{side:p.rotation_mode for side,p in shoulders[r].items()} for r in roles}
 affected={r:set().union(*(descendants(p) for p in shoulders[r].values())) for r in roles}
 report["shoulder_binding"]={}
@@ -288,14 +324,14 @@ def expr():
     dg=bpy.context.evaluated_depsgraph_get()
     return {r:{k.name:float(k.value) for k in bodies[r].data.shape_keys.evaluated_get(dg).key_blocks} for r in roles}
 def protected_pose():
-    return {r:{"source":{p.name:np.array(p.matrix).tolist() for p in rigs[r].pose.bones if p.name not in affected[r]},"eye":{p.name:np.array(p.matrix).tolist() for p in eye_rigs[r].pose.bones},"rig_world":np.array(rigs[r].matrix_world).tolist(),"eye_world":np.array(eye_rigs[r].matrix_world).tolist()} for r in roles}
+    return {r:{"source":{p.name:np.array(p.matrix).tolist() for p in rigs[r].pose.bones if p.name not in affected[r]},"eye":{p.name:np.array(p.matrix).tolist() for p in eye_rigs[r].pose.bones},"rig_world":np.array(rigs[r].matrix_world).tolist(),"eye_world":np.array(eye_rigs[r].matrix_world).tolist(),"hair_pose":{p.name:np.array(p.matrix).tolist() for p in hair_rigs[r].pose.bones},"hair_world":np.array(hair_rigs[r].matrix_world).tolist()} for r in roles}
 def snapshot_actions():
     result={}
     for r in roles:
         rig=rigs[r];ad=rig.animation_data
         result[r]={"action":ad.action.name_full,"slot":ad.action_slot.identifier,"source":curve_digest(rig,target_paths(r)),"eyes":curve_digest(eye_rigs[r]),"eye_action":eye_rigs[r].animation_data.action.name_full,
             "drivers":state_hash([(c.data_path,c.array_index,c.driver.expression) for c in ad.drivers]),"nla":state_hash([(n.name,n.mute) for n in ad.nla_tracks]),
-            "face":curve_digest(bodies[r].data.shape_keys),"clothes":curve_digest(bpy.data.objects[clothes[r]]),"hair":curve_digest(bpy.data.objects[hair[r]]),"dental":curve_digest(new[r].data.shape_keys),"tongue":curve_digest(bpy.data.objects[r+".story_tongue"].data.shape_keys)}
+            "face":curve_digest(bodies[r].data.shape_keys),"clothes":curve_digest(bpy.data.objects[clothes[r]]),"hair":curve_digest(bpy.data.objects[hair[r]]),"hair_rig":curve_digest(hair_rigs[r]),"hair_rig_action":hair_rigs[r].animation_data.action.name_full,"dental":curve_digest(new[r].data.shape_keys),"tongue":curve_digest(bpy.data.objects[r+".story_tongue"].data.shape_keys)}
     return result
 original_actions=snapshot_actions();report["protected_action_hashes"]=original_actions
 def own_counts():
@@ -310,6 +346,7 @@ DIRECTIONS=("raise","lower","forward","backward","raise_forward","raise_backward
 def assess(tick,profiles):
     st=full_state(tick);f=tick/2;prior=grounded["samples"][tick-2]
     assert state_hash(st)==prior["candidate_hash"],(f,"source state mismatch")
+    verify_hair_binding(at_baseline=True)
     verts={n:vertices_cache[n] for n in mesh_names};tris={n:triangles_cache[n] for n in mesh_names};poly=dict(polygon_cache)
     face=expr();pose=protected_pose();own0=own_counts();face0=face_contacts()
     assert own0==prior["own_contacts_after"] and face0==prior["facial_attachment_contacts_after"]
@@ -339,11 +376,16 @@ def assess(tick,profiles):
                       "lower_forward":(-lift+reach).normalized(),"lower_backward":(-lift-reach).normalized()}
                 profile=profiles[r]
                 axis=(world.to_quaternion().inverted()@axes[profile["direction"]]).normalized()
-                degrees=profile["degrees"]*shoulder_response(t["lines"],r,f) if profile["sides"] in ("both",side) else 0.
+                window=profile.get("window")
+                gain=0.
+                if window and window[0]<tick<window[1]:
+                    gain=math.sin(math.pi*(tick-window[0])/(window[1]-window[0]))**2
+                degrees=profile["degrees"]*shoulder_response(t["lines"],r,f)*gain if profile["sides"] in ("both",side) else 0.
                 requested[r][side]=degrees
                 if degrees>0:compose(p,original[r][side],Quaternion(axis,math.radians(degrees)))
         after=full_state(tick,advance=False)
         assert expr()==face and protected_pose()==pose and material_signature()==material_before
+        verify_hair_binding()
         assert local_channels=={r:{p.name:get_rotation(p) for p in rigs[r].pose.bones if p.name not in {x.name for x in shoulders[r].values()}} for r in roles}
         assert all(st[k]==after[k] for k in ("cameras","lights","visible","camera"))
         motion={};outside={}
@@ -401,56 +443,59 @@ def assess(tick,profiles):
 # Prior failure was at frame 1 while Emma was moving. Include that
 # frame, peak envelopes and one-second grid, but screen each actor alone
 # before testing the combined pose. Fast rejection frames first.
-screen=set(range(2,1441,48))|{2,1440,49,62}
-for r in roles:
-    for lo in range(2,1441,120):
-        screen.add(max(range(lo,min(1441,lo+120)),key=lambda tick:shoulder_response(t["lines"],r,tick/2)))
+# Search compact smooth windows, not a fixed nonzero global envelope.
+# Every active half-frame is tested. Alternate actor windows so no
+# untested simultaneous shoulder motion can enter the accepted scene.
 report["screening"]=[]
-report["screen_frames"]=[tick/2 for tick in sorted(screen)]
-report["profile_strategy"]="Independent signed world shoulder axes and bilateral/unilateral patterns; bounded fixed envelopes, no topology waiver."
-def test_profile(profiles,order,role):
-    rec={"profiles":profiles,"role":role,"sample_count":0,"pass":False}
-    max_motion={}
+report["profile_strategy"]="Nonoverlapping 24-frame sin-squared windows, role-separated five-second blocks, exact per-half-frame screening; hair isolation uses frozen original action."
+selected={r:[] for r in roles}
+def test_window(role,profile,order):
+    other=next(x for x in roles if x!=role)
+    profiles={role:profile,other:ZERO}
+    rec={"role":role,"profiles":profiles,"sample_count":0,"pass":False}
+    motion={}
     for tick in order:
         report.pop("last_triangle_failure",None)
         try:
             row=assess(tick,profiles)
             rec["sample_count"]+=1
-            for n,v in row["motion"].items():max_motion[n]=max(max_motion.get(n,0.),v)
-            if not row["pass"]:
-                rec["rejected_sample"]=row
-                break
+            for n,v in row["motion"].items():motion[n]=max(motion.get(n,0.),v)
+            if not row["pass"]:rec["rejected_sample"]=row;break
         except AssertionError as e:
             rec["error"]=str(e);rec["error_frame"]=tick/2
             if "last_triangle_failure" in report:rec["triangle_failure"]=report["last_triangle_failure"]
             break
-    rec["max_motion_m"]=max_motion
-    moving=roles if role=="combined" else (role,)
-    rec["pass"]=rec["sample_count"]==len(order) and "rejected_sample" not in rec and "error" not in rec and all(max_motion.get(n,0.)>.0005 for r in moving for n in (r,clothes[r]))
+    rec["max_motion_m"]=motion
+    rec["pass"]=rec["sample_count"]==len(order) and "rejected_sample" not in rec and "error" not in rec and all(motion.get(n,0.)>.0005 for n in (role,clothes[role]))
     report["screening"].append(rec);save()
     return rec["pass"]
-selected={}
-for r in roles:
-    other=next(x for x in roles if x!=r)
-    # Challenge frame 1 first, then the highest activity samples. A role
-    # may need unilateral rather than symmetrical elevation.
-    order=[2]+sorted(screen-{2},key=lambda tick:(-shoulder_response(t["lines"],r,tick/2),tick))
-    candidates=[{"degrees":a,"direction":direction,"sides":side}
-                for side in ("both","L","R")
-                for a in (1.5,1.,.5,.25)
-                for direction in DIRECTIONS]
-    for candidate in candidates:
-        profiles={r:candidate,other:ZERO}
-        if test_profile(profiles,order,r):
-            selected[r]=candidate
-            report["selected_profiles"]=dict(selected);save()
-            break
-    assert r in selected,(r,"No safe nonzero shoulder profile at measured screen poses")
-assert test_profile(selected,sorted(screen),"combined"),"Independent shoulder profiles failed combined screen"
+for block in range(6):
+    r=roles[block%2]
+    lo=2+240*block;hi=min(1440,lo+238)
+    centers=sorted([lo+48,lo+120,lo+192],key=lambda k:(-shoulder_response(t["lines"],r,k/2),k))
+    found=False
+    for center in centers:
+        left,right=center-24,center+24
+        assert lo<=left<right<=hi
+        probe=sorted({center,center-12,center+12,left,right},key=lambda k:abs(k-center))
+        rest=[k for k in range(left,right+1) if k not in probe]
+        order=probe+rest
+        for side in ("both","L","R"):
+            for amplitude in (.5,.25,1.,1.5):
+                for direction in DIRECTIONS:
+                    p={"degrees":amplitude,"direction":direction,"sides":side,"window":[left,right]}
+                    if test_window(r,p,order):
+                        selected[r].append(p);report["selected_profiles"]=selected;save();found=True;break
+                if found:break
+            if found:break
+        if found:break
+    assert found,(r,block,"No safe nonzero shoulder pulse in assigned block")
+def profiles_at(tick):
+    return {r:next((p for p in selected[r] if p["window"][0]<=tick<=p["window"][1]),ZERO) for r in roles}
 report["selected_profiles"]=selected
-report["selected_degrees"]={r:p["degrees"] for r,p in selected.items()};save()
+report["selected_degrees"]={r:max(p["degrees"] for p in selected[r]) for r in roles};save()
 for tick in range(2,1441):
-    try:row=assess(tick,selected)
+    try:row=assess(tick,profiles_at(tick))
     except Exception as e:
         report["rejected_frame"]=tick/2;report["error"]=str(e);save();raise
     if not row["pass"]:
@@ -461,6 +506,9 @@ report["max_motion_m"]={n:max(x["motion"][n] for x in report["samples"]) for n i
 report["max_half_frame_angle_step_deg"]=max(abs(a["requested_degrees"][r][side]-b["requested_degrees"][r][side]) for a,b in zip(report["samples"],report["samples"][1:]) for r in roles for side in sides)
 assert report["max_half_frame_angle_step_deg"]<.1
 assert all(report["max_motion_m"][r]>.0005 and report["max_motion_m"][clothes[r]]>.0005 for r in roles)
+report["preview_max_motion_m"]={n:max(x["motion"][n] for x in report["samples"][:575]) for n in masks}
+assert all(v>.0005 for v in report["preview_max_motion_m"].values())
+assert all(len(selected[r])==3 for r in roles)
 for r in roles:
     for side,p in shoulders[r].items():
         for row in report["samples"]:
@@ -474,6 +522,7 @@ for r in roles:
         fc.update()
 def verify_curves():
     assert snapshot_actions()==original_actions
+    assert all(curve_digest(hair_rigs[r])==hair_bindings[r]["base_curves"] for r in roles)
     assert modes=={r:{side:p.rotation_mode for side,p in shoulders[r].items()} for r in roles}
     total=0
     for r in roles:
@@ -490,6 +539,7 @@ report["keyed_channels"]=verify_curves()
 def verify_sample(tick):
     row=report["samples"][tick-2];state=full_state(tick)
     assert state_hash(state)==row["candidate_hash"] and channels()==row["rotation_channels"] and state_hash(expr())==row["facial_hash"] and state_hash(protected_pose())==row["protected_pose_hash"],(tick,"body state drift")
+    verify_hair_binding()
 for tick in range(2,1441):
     verify_sample(tick);report["exact_keyed_matches"]+=1
     if tick%240==0:save()
@@ -502,6 +552,7 @@ new={r:bpy.data.objects[r+".independent_dental_diagnostic"] for r in roles}
 bodies={r:bpy.data.objects[r] for r in roles}
 rigs={r:next(m.object for m in bodies[r].modifiers if m.type=="ARMATURE") for r in roles}
 eye_rigs={r:bpy.data.objects[grounded["isolated_eye_rigs"][r]["clone"]] for r in roles}
+hair_rigs={r:bpy.data.objects[hair_bindings[r]["clone"]] for r in roles}
 shoulders=bind();cams={n:bpy.data.objects[n] for n in camera_names}
 assert verify_curves()==report["keyed_channels"]
 for n in masks:assert np.array_equal(weight_mask(n,group(n)),masks[n])
@@ -565,5 +616,5 @@ corr=float(np.corrcoef(x,y)[0,1]);assert math.isfinite(corr) and corr>.95
 assert sha(source)==report["source_blend_sha256"] and sha(blend)==report["blend_sha256"] and sha(schedule)==report["motion_schedule_sha256"] and sha(preview_source)==report["preview_audio_sha256"] and sha(subtitle)==report["source_subtitle_sha256"] and material_signature()==material_before
 report.update(diagnostic_pass=True,frame_count=288,duration_seconds=12,fps=24,width=480,height=270,cycles_samples=8,exact_render_state_matches=288,
 video={"file":video.name,"sha256":sha(video),"bytes":video.stat().st_size,"video_frames":288,"video_duration":float(v["duration"]),"audio_duration":float(a["duration"]),"decoded_audio_samples":len(decoded)//2,"decoded_audio_correlation":corr},
-limitations="Shoulder/clavicle elevation is a respiration-like motion proxy, not anatomical thoracic expansion or full-body weight shift. Phase-separated cycles and dialogue envelopes use independently screened bounded signed shoulder axes and bilateral/unilateral profiles, with adjacent half-frame requested-angle steps below 0.1 degrees. Source head, eye, arm local channels, facial and oral animation preserved; non-target geometry and source gaze contact counts exactly protected, original same-frame collision and geometry gates retained. Original full 30s PCM/timeline are unavailable; only the original exact 12s PCM is played. The motion schedule is derived from the byte-identical subtitle and frozen scene cues, validated against all original per-half-frame scene hashes during the full geometry regression. This is a preview-only candidate, not full chapter audio recovery or a production replacement. No continuous collision, calibrated gaze, phoneme, artistic, listening or production approval.")
+limitations="Shoulder/clavicle elevation is a respiration-like motion proxy, not anatomical thoracic expansion or full-body weight shift. Phase-separated local shoulder pulses use independently screened bounded axes and side patterns, with exact zero window endpoints and adjacent half-frame requested-angle steps below 0.1 degrees. Three tested pulses per actor are required, including actual motion in the 12s preview. Hair alone uses a separate copy of the frozen source armature/action to preserve exact hair geometry; all previous hair/contact gates are retained. Source head, eye, arm local channels, facial and oral animation preserved; non-target geometry and source gaze contact counts exactly protected, original same-frame collision and geometry gates retained. Original full 30s PCM/timeline are unavailable; only the original exact 12s PCM is played. The motion schedule is derived from the byte-identical subtitle and frozen scene cues, validated against all original per-half-frame scene hashes during the full geometry regression. This is a preview-only candidate, not full chapter audio recovery or a production replacement. No continuous collision, calibrated gaze, phoneme, artistic, listening or production approval.")
 save()
