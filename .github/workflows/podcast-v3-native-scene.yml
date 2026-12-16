@@ -1,0 +1,28 @@
+name: Podcast V3 native scene and camera contract
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v3/**','.github/workflows/podcast-v3-native-scene.yml']
+permissions:
+  contents: read
+concurrency:
+  group: podcast-v3-native-scene
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Test native scene geometry and frame-exact camera planning
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check Pillow==11.3.0
+          python -m py_compile podcast-v3/*.py
+          python podcast-v3/test_v3.py
+          echo V3_GEOMETRY_AND_TIMELINE_TESTED_NO_NATIVE_ASSETS

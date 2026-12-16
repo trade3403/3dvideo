@@ -1,0 +1,45 @@
+{
+  "version": "v3",
+  "status": "native_assets_pending",
+  "resolution_min": [
+    1920,
+    1080
+  ],
+  "scene_id": "studio-tech-v3",
+  "host_identity_refs": {
+    "Alex": "https://commons.wikimedia.org/wiki/File:Man_2.jpg",
+    "Emma": "https://commons.wikimedia.org/wiki/File:Woman_1.jpg"
+  },
+  "voices": {
+    "Alex": "am_michael",
+    "Emma": "af_heart"
+  },
+  "required_cameras": [
+    {
+      "id": "Alex",
+      "framing": "native medium shot with upper torso, headroom, desk and real-looking mic; eyeline right"
+    },
+    {
+      "id": "Emma",
+      "framing": "matching medium shot; eyeline left"
+    },
+    {
+      "id": "wide",
+      "framing": "both hosts seated across a shared desk, matching wardrobe, equipment, lighting and geography"
+    }
+  ],
+  "optional_camera_motion": [
+    "wide_Alex",
+    "wide_Emma",
+    "listen_Alex",
+    "listen_Emma"
+  ],
+  "required_provenance": [
+    "original file hash",
+    "native resolution proof",
+    "source/license evidence",
+    "identity review",
+    "studio continuity review"
+  ],
+  "notes": "No approved assets yet. V2 upscaled portraits do not qualify. Wide and reaction shots require actual matching motion, not a still or duplicated unrelated shot."
+}
