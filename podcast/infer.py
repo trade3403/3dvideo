@@ -15,6 +15,13 @@ def safe(path):
         raise ValueError("MuseTalk upstream shell commands require shell-safe paths")
     return path
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
 def main():
     import torch
     p = argparse.ArgumentParser()
@@ -38,7 +45,7 @@ def main():
         source = safe(a.assets.resolve().parent/asset["path"])
         if not asset.get("rights_approved") or not asset.get("rights_evidence"):
             raise RuntimeError("No verified permission recorded for "+host)
-        if source.suffix.lower() != ".mp4" or hashlib.file_digest(source.open("rb"), "sha256").hexdigest() != asset["sha256"]:
+        if source.suffix.lower() != ".mp4" or sha256_file(source) != asset["sha256"]:
             raise RuntimeError("Invalid source or hash mismatch")
         sources[host] = source
     out.mkdir(parents=True, exist_ok=False)

@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tts:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +24,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg espeak-ng fonts-noto-cjk fonts-noto-core
           python -m venv "$RUNNER_TEMP/podcast-tts"
-          "$RUNNER_TEMP/podcast-tts/bin/pip" install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install --upgrade pip==25.3
+          "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install --no-deps torch==2.5.1+cpu --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/podcast-tts/bin/python" -m pip install "torch==2.5.1+cpu" --index-url https://pypi.org/simple
           "$RUNNER_TEMP/podcast-tts/bin/pip" install kokoro==0.9.4 numpy==1.26.4
+          "$RUNNER_TEMP/podcast-tts/bin/python" -m pip check
       - name: Produce actual two-voice speech and bilingual subtitles
         run: |
           set -euo pipefail
