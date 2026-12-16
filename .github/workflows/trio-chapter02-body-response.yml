@@ -1,0 +1,72 @@
+name: Trio chapter two shoulder response and matched preview
+on:
+  push:
+    branches: [experiment/3d-cpu-render]
+    paths:
+      - '.github/workflows/trio-chapter02-body-response.yml'
+      - 'scripts/trio_chapter02_body_response.py'
+      - 'scripts/trio_body_response.py'
+      - 'scripts/trio_dialogue_motion.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: trio-chapter02-body-response-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile scripts/trio_chapter02_body_response.py scripts/trio_dialogue_motion.py scripts/trio_body_response.py
+          python3 scripts/trio_dialogue_motion.py
+          python3 scripts/trio_body_response.py
+      - uses: ./.github/actions/cached-mpfb
+      - name: Install and preflight FFmpeg before expensive render
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
+          ffmpeg -version
+          ffprobe -version
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=480x270:r=24:d=1 -f lavfi -i sine=frequency=440:sample_rate=24000:duration=1 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 24000 -ac 1 -shortest "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffprobe -v error -show_streams "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4"
+          ffmpeg -v error -xerror -i "$RUNNER_TEMP/trio-ffmpeg-preflight.mp4" -f null -
+          blender -b --python-exit-code 1 --python-expr 'import subprocess; subprocess.run(["ffmpeg","-version"],check=True); subprocess.run(["ffprobe","-version"],check=True)'
+      - name: Verify frozen scene and accepted camera diagnostic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/trade3403/3dvideo/actions/artifacts/$1/zip" -o "$3.zip"
+            echo "$2  $3.zip" | sha256sum -c
+            unzip -tq "$3.zip"
+            unzip -q "$3.zip" -d "$3"
+          }
+          fetch 16953517448 402ab73477b93f293f83eaefb53f1cfa32c7ff6c75bfdeadc7016839813cbcea gaze
+          fetch 16857723203 05cd432657ffa52e2913badf5c140d94dbfe1da467ef38be746a1fa56a559b9e series
+          cp -a series/chapter2 story
+          echo 'f6d7d093783ad1f1a1b85e17f1dd6d827d4a5d79d6557a37a11ca33d6397a2bf  gaze/output/report.json' | sha256sum -c
+          echo '3a6b75637a6e6e50dcdbf1fc9946689db5b4c6c24f1810e03d6f15c0126bf473  gaze/output/trio-chapter02-gaze.blend' | sha256sum -c
+          echo '64f305583a97219b0b905b55ad0aa0dd670c0911e7aaba566a889e0120534478  gaze/output/trio-chapter02-gaze-preview.mp4' | sha256sum -c
+          echo 'b304c235d36c97c8dcdd606e4804f2d5638f3143eeb68503e1c1011f8fee4814  gaze/output/preview-exact.wav' | sha256sum -c
+          echo 'c166409f0566b2f340591d52f006a2fc5f7ac712ba898f49c53da5ec0402b6b3  story/timeline.json' | sha256sum -c
+          echo '59b03802866726abfb5412bfec52d727e6b0a94c3a79bff36bc008829dbc9d25  story/dialogue.wav' | sha256sum -c
+      - name: Apply breathing-like shoulder response and complete regression
+        run: |
+          blender -b gaze/output/trio-chapter02-gaze.blend --python-exit-code 1 --python scripts/trio_chapter02_body_response.py
+          python3 -c 'import json,hashlib; from pathlib import Path; r=json.load(open("output/report.json")); assert r["diagnostic_pass"] and r["candidate_saved"] and r["sample_count"]==r["exact_trial_matches"]==r["exact_keyed_matches"]==r["exact_reloaded_state_matches"]==len(r["samples"])==1439; assert [x["frame"] for x in r["samples"]]==[1+i*.5 for i in range(1439)]; assert all(x["pass"] and x["dental_exact"] and x["protected_mesh_pass"] and x["own_contact_pass"] and x["facial_contacts_exact"] and x["cross_pair_checks"]==464 and x["cross_triangle_pairs"]==x["environment_triangle_pairs"]==0 and all(v==[0,0,0] for v in x["raw_oral"].values()) and min(x["actual_x_gaps"].values())>=.06 and all(0<=v["clearance"]<=.002 for q in x["contacts"].values() for v in q.values()) and all(x["own_contacts_after"][a][b]<=v for a,q in x["own_contacts_before"].items() for b,v in q.items()) and x["wide_margin"]>.035 and x["pip_margin"]>.035 and x["pip_human_max_x"]<-.01 and x["closeup_pass"] and all(v<1e-6 for v in x["outside_mask_m"].values()) and all(v<.025 for v in x["motion"].values()) for x in r["samples"]); assert all(v>.0005 for v in r["max_motion_m"].values()) and r["keyed_channels"]["bones"]==4 and r["keyed_channels"]["channels"]==sum(4 if mode in ("QUATERNION","AXIS_ANGLE") else 3 for modes in r["keyed_channels"]["rotation_modes"].values() for mode in modes.values()) and r["keyed_channels"]["keys_per_channel"]==1439; assert r["frame_count"]==r["exact_render_state_matches"]==len(r["preview_frames"])==288 and r["duration_seconds"]==12 and [x["frame"] for x in r["preview_frames"]]==list(range(1,289)); assert all(x["camera"]==x["actual_render_camera"] and x["scene_hash"]==r["samples"][2*x["frame"]-2]["candidate_hash"] for x in r["preview_frames"]); assert r["video"]["decoded_audio_correlation"]>.95 and r["exact_pcm"]["sample_count"]==288000; assert all(hashlib.sha256((Path("output")/file).read_bytes()).hexdigest()==digest for file,digest in ((r["blend_file"],r["blend_sha256"]),(r["video"]["file"],r["video"]["sha256"]),(r["exact_pcm"]["file"],r["exact_pcm"]["sha256"]))); assert not any(r[k] for k in ("ready_for_render","visual_acceptance","new_asset_accepted","original_rigidity_gate_pass","original_zero_overlap_gate_waived","original_raw_oral_zero_pass","motion_naturalness_approved","phoneme_sync_verified","continuous_collision_verified"))'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trio-chapter02-body-response
+          path: |
+            output/
+            preview-frames/
+          if-no-files-found: warn
