@@ -18,20 +18,36 @@ def measure(path):
         raise ValueError("Silent or invalid input audio")
     return values
 
+def audio_duration(path):
+    raw = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                   "-show_entries", "stream=duration", "-of", "json", str(path)])
+    duration = float(json.loads(raw)["streams"][0]["duration"])
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Invalid audio duration")
+    return duration
+
 def normalize(source, output):
+    duration = audio_duration(source)
     before = measure(source)
     keys = {"measured_I": "input_i", "measured_TP": "input_tp",
             "measured_LRA": "input_lra", "measured_thresh": "input_thresh",
             "offset": "target_offset"}
     filt = "loudnorm=I=-16:TP=-1.5:LRA=11:linear=true:" + ":".join(
         f"{k}={before[v]}" for k,v in keys.items())
+    # The decoded loudnorm filter can change timestamps and tail length.
+    # Rebuild the sample clock and pad/trim to the original audio duration.
+    filt += f",aresample=48000,asetpts=N/SR/TB,apad=whole_dur={duration:.9f},atrim=duration={duration:.9f}"
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-n", "-i", str(source),
                     "-af", filt, "-ar", "48000", "-ac", "1",
                     "-c:a", "pcm_s16le", str(output)], check=True)
     after = measure(output)
     if abs(after["input_i"] + 16) > 1 or after["input_tp"] > -0.5:
         raise ValueError("Loudness verification failed")
-    return {"before": before, "after": after, "target_lufs": -16}
+    actual = audio_duration(output)
+    if abs(actual - duration) > 1/48000:
+        raise ValueError("Audio duration changed")
+    return {"before": before, "after": after, "target_lufs": -16,
+            "input_duration_s": duration, "output_duration_s": actual}
 
 def stamp(frame):
     cs = frame * 4
