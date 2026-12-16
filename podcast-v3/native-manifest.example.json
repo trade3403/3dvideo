@@ -1,0 +1,66 @@
+{
+  "scene_id": "studio-tech-v3",
+  "cameras": {
+    "Alex": {
+      "file": "",
+      "sha256": "",
+      "internal_fixture": false,
+      "upscaled_v2": false,
+      "source_evidence": "",
+      "native_origin_evidence": "",
+      "rights_evidence": "",
+      "reviewer": "",
+      "review": {
+        "native_origin": false,
+        "identity": false,
+        "half_body": false,
+        "studio_continuity": false,
+        "rights": false
+      },
+      "faces": {
+        "Alex": []
+      }
+    },
+    "Emma": {
+      "file": "",
+      "sha256": "",
+      "internal_fixture": false,
+      "upscaled_v2": false,
+      "source_evidence": "",
+      "native_origin_evidence": "",
+      "rights_evidence": "",
+      "reviewer": "",
+      "review": {
+        "native_origin": false,
+        "identity": false,
+        "half_body": false,
+        "studio_continuity": false,
+        "rights": false
+      },
+      "faces": {
+        "Emma": []
+      }
+    },
+    "wide": {
+      "file": "",
+      "sha256": "",
+      "internal_fixture": false,
+      "upscaled_v2": false,
+      "source_evidence": "",
+      "native_origin_evidence": "",
+      "rights_evidence": "",
+      "reviewer": "",
+      "review": {
+        "native_origin": false,
+        "identity": false,
+        "half_body": false,
+        "studio_continuity": false,
+        "rights": false
+      },
+      "faces": {
+        "Alex": [],
+        "Emma": []
+      }
+    }
+  }
+}

@@ -9,3 +9,6 @@ Keep existing Alex/Emma identity references, voices, pinned LivePortrait and Mus
 - First V3 8-second test, then 60-second render, side-by-side visual acceptance; no publication.
 ## Licensing and limitations
 Core motion research uses no InsightFace detection weights; remaining model and source rights review is still required before commercial production. Actual native studio assets not yet acquired. V3 code unit tests are not human visual acceptance.
+
+## V3 implementation progress
+AV and scene CI green (7 tests). Native reference intake and independent two-face compositing now implemented. Candidate evidence must be attested by a reviewer; automated dimensions cannot establish native origin. No actual native references or approved identity/rights records yet. Unit fixtures are not production footage.
