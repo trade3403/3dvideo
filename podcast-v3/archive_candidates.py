@@ -6,7 +6,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 EXPECTED={
     "Alex":("d4c4845aded6cea53e927fbc16d28ebbe0e35564113899da9233517ac34a9ba4","205c2a1eeab9ca8c22c3371e01f266478b62b0bcb01d079735e70c45cd5fd771",49901402459,17049771157),
-    "Emma":("1d11d3bb8438ad59b1085659f9e5945674142c46dcf6d4d81ca970432f768d13","9efa4b5aa9c4384bfc83840d44d9c80e37f4671042c859ba1a113ff453cd811d",49884829814,17040049060),
+    "Emma":("9d13765cd5cd3f3d7aabb89f68b5aff5bc096107b6004531f8ff67ca45d7ca7f","69f3ef91a2cadf57eea5af66c76f7439400a844eeca9a2cec55eb966ee81eab9",49922469517,17057338263),
     "wide":("4143f032025d33b662c4a4c57e4fcd4d1a3a483a2ec581fd2356cb3ecf87fdda","0a2225238d3e3ef6b8b4d5aaf2567db0cc093929843821e4cab4371a2fdfb607",49884829814,17043983056)
 }
 MODEL_SHA="8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
@@ -39,6 +39,9 @@ def main():
         f=src/(cam+".png");raw=src/(cam+"-raw.png")
         assert sha(f)==expected and sha(raw)==raw_expected
         r=json.loads((src/"report.json").read_text())
+        if cam=="Emma":
+            gate=json.loads((src/"face-gate.json").read_text())
+            assert gate["geometry_ready"] is True and gate["candidate_sha256"]==expected and gate["detector_sha256"]==MODEL_SHA
         assert r["camera"]==cam and r["candidate_sha256"]==expected and r["raw_sha256"]==raw_expected
         assert r["base_revision"]=="462165984030d82259a11f4367a4eed129e94a7b"
         assert r["adapter_revision"]=="018e402774aeeddd60609b4ecdb7e298259dc729"
@@ -90,4 +93,5 @@ def main():
         studio_continuity_review=False,rights_review=False,visual_acceptance=False,final_video=False)
     (a.out/"archive-report.json").write_text(json.dumps(report,indent=2))
     print("V3_ARCHIVED_CANDIDATES",json.dumps(report),flush=True)
+    if not report["all_geometry_ready"]:raise SystemExit("Candidate geometry not ready")
 if __name__=="__main__":main()

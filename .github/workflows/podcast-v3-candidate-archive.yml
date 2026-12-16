@@ -2,7 +2,7 @@ name: Podcast V3 native candidate archive and face proposals
 on:
   push:
     branches: [experiment/podcast-musetalk-v15]
-    paths: ['podcast-v3/archive_candidates.py','.github/workflows/podcast-v3-candidate-archive.yml']
+    paths: ['podcast-v3/archive_candidates.py','podcast-v3/native_motion_smoke.py','.github/workflows/podcast-v3-candidate-archive.yml']
 permissions:
   contents: read
   actions: read
@@ -29,8 +29,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49884829814
-          name: podcast-v3-Emma-reference-v2-candidate-not-approved
+          run-id: 49922469517
+          name: podcast-v3-Emma-single-face-attempt1-review-required
           path: inputs/Emma
       - uses: actions/download-artifact@v4
         with:
@@ -51,7 +51,71 @@ jobs:
           mv SHA256SUMS candidate-archive/
       - uses: actions/upload-artifact@v4
         with:
-          name: podcast-v3-native-three-camera-review-required
+          name: podcast-v3-native-three-camera-corrected-review-required
           path: candidate-archive/
+          retention-days: 30
+          if-no-files-found: error
+  motion-smoke:
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v3-native-three-camera-corrected-review-required
+          path: candidate-archive
+      - name: Prepare pinned LivePortrait core and independent CPU runtime
+        run: |
+          set -euo pipefail
+          (cd candidate-archive; sha256sum -c --quiet SHA256SUMS)
+          python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 opencv-python-headless==4.11.0.86 Pillow==11.3.0 scipy==1.13.1 pyyaml==6.0.1 rich==13.7.1 huggingface_hub==0.30.2
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          git init -q upstream
+          git -C upstream remote add origin https://github.com/KlingAIResearch/LivePortrait.git
+          git -C upstream fetch --depth 1 origin 9b294b3d0536135442ea73cb01e6cb3ca7029dd3
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = 9b294b3d0536135442ea73cb01e6cb3ca7029dd3
+          python - <<'PY'
+          import hashlib,shutil,json
+          from pathlib import Path
+          from huggingface_hub import HfApi,hf_hub_download
+          repo="KlingTeam/LivePortrait";rev=HfApi().model_info(repo).sha
+          weights={
+              "base_models/appearance_feature_extractor.pth":"5279bb8654293dbdf327030b397f107237dd9212fb11dd75b83dfb635211ceb5",
+              "base_models/motion_extractor.pth":"251e6a94ad667a1d0c69526d292677165110ef7f0cf0f6d199f0e414e8aa0ca5",
+              "base_models/spade_generator.pth":"4780afc7909a9f84e24c01d73b31a555ef651521a1fe3b2429bd04534d992aee",
+              "base_models/warping_module.pth":"2f61a6f265fe344f14132364859a78bdbbc2068577170693da57fb96d636e282",
+              "retargeting_models/stitching_retargeting_module.pth":"3652d5a3f95099141a56986aaddec92fadf0a73c87a20fac9a2c07c32b28b611"}
+          for name,expected in weights.items():
+              key="liveportrait/"+name
+              f=Path(hf_hub_download(repo,key,revision=rev))
+              assert hashlib.sha256(f.read_bytes()).hexdigest()==expected
+              dst=Path("upstream/pretrained_weights")/key
+              dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(f,dst)
+          print("V3_MOTION_CORE_VERIFIED",json.dumps(dict(revision=rev,weights=weights)),flush=True)
+          PY
+          test -z "$(find upstream/pretrained_weights -name '*.onnx' -print)"
+      - name: Run actual four-face native scene motion smoke
+        run: |
+          set -euo pipefail
+          timeout 25m python -u podcast-v3/native_motion_smoke.py --archive candidate-archive --upstream upstream --out motion-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v3-native-motion-smoke-not-approved
+          path: motion-smoke/
           retention-days: 30
           if-no-files-found: error
