@@ -1,0 +1,146 @@
+"""Two-second internal native scene audio-conditioned MuseTalk smoke.
+Use real previously rendered LivePortrait frames, not stills or audio-only mux.
+"""
+import argparse, hashlib, json, math, subprocess, sys, time, wave, gc, os
+from pathlib import Path
+import cv2
+import numpy as np
+import torch
+from PIL import Image,ImageDraw,ImageFilter,ImageChops
+from assemble import encode,mux,probe
+
+def run(*args):
+    subprocess.run([str(a) for a in args],check=True,stdin=subprocess.DEVNULL)
+def sha(p):
+    h=hashlib.sha256()
+    with p.open("rb") as f:
+        for b in iter(lambda:f.read(1048576),b""):h.update(b)
+    return h.hexdigest()
+
+def main():
+    p=argparse.ArgumentParser()
+    for k in ("archive","motion","upstream","detector","out"):p.add_argument("--"+k,type=Path,required=True)
+    a=p.parse_args()
+    archive,motion,upstream,detector,out=[getattr(a,k).resolve() for k in ("archive","motion","upstream","detector","out")]
+    out.mkdir(parents=True,exist_ok=False)
+    torch.set_num_threads(min(4,os.cpu_count() or 1));torch.set_num_interop_threads(1);torch.manual_seed(42)
+    started=time.monotonic()
+    manifest=json.loads((archive/"native-manifest.review-required.json").read_text())
+    mr=json.loads((motion/"report.json").read_text())
+    assert mr["real_liveportrait_cpu_inference"] and mr["frames"]==75 and not mr["visual_acceptance"]
+    assert sha(detector)=="8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"podcast"))
+    from prepare import write_ass,write_wav,read_wav
+    from kokoro import KPipeline
+    voices={"Alex":("am_michael","AI helps.","AI 很有帮助。","AI"),"Emma":("af_heart","Agreed.","我同意。","Agreed")}
+    k=KPipeline(lang_code="a",repo_id="hexgrad/Kokoro-82M",device="cpu")
+    pcm=[];cues=[]
+    for j,(host,(voice,en,zh,key)) in enumerate(voices.items()):
+        parts=[v.detach().cpu().numpy() if hasattr(v,"detach") else np.asarray(v) for _,_,v in k(en,voice=voice,speed=1.0)]
+        x=np.concatenate(parts).reshape(-1)
+        assert np.isfinite(x).all() and np.max(np.abs(x))>.01
+        raw=out/f"{host}-raw.wav"
+        write_wav(raw,(np.clip(x,-1,1)*32767).astype("<i2").tobytes())
+        # Fit complete short utterance into 25 frames, with a tiny pause.
+        tempo=max(1.0,len(x)/(24000*.94))
+        if tempo>1.6:raise ValueError("Short utterance too long for this pilot")
+        wav=out/f"{host}.wav"
+        run("ffmpeg","-nostdin","-v","error","-i",raw,"-af",f"atempo={tempo:.8f},apad=whole_dur=1,atrim=duration=1","-ar","24000","-ac","1","-c:a","pcm_s16le",wav)
+        data=read_wav(wav);assert len(data)==48000
+        pcm.append(data)
+        run("ffmpeg","-nostdin","-v","error","-i",wav,"-ar","16000","-ac","1",out/f"{host}-infer.wav")
+        cues.append(dict(en=en,zh=zh,highlight=key,speaker=host,start_frame=j*25,end_frame=(j+1)*25))
+    write_wav(out/"dialogue.wav",b"".join(pcm))
+    write_ass(out/"subtitles.ass",cues)
+    del k,parts,x;gc.collect()
+    sys.path.insert(0,str(upstream))
+    from diffusers import UNet2DConditionModel,AutoencoderKL
+    from transformers import WhisperModel
+    from musetalk.models.unet import PositionalEncoding
+    from musetalk.utils.audio_processor import AudioProcessor
+    models=upstream/"models"
+    device=torch.device("cpu");dtype=torch.float32
+    ap=AudioProcessor(str(models/"whisper"))
+    whisper=WhisperModel.from_pretrained(str(models/"whisper"),local_files_only=True).eval()
+    chunks={}
+    with torch.inference_mode():
+        for host in voices:
+            feats,n=ap.get_audio_feature(str(out/f"{host}-infer.wav"))
+            chunks[host]=ap.get_whisper_chunk(feats,device,dtype,whisper,n,fps=25)
+            assert len(chunks[host])==25
+    del whisper,ap,feats;gc.collect()
+    unet=UNet2DConditionModel(**json.loads((models/"musetalkV15/musetalk.json").read_text()))
+    w=torch.load(models/"musetalkV15/unet.pth",map_location="cpu",weights_only=True)
+    unet.load_state_dict(w,strict=True);del w;gc.collect()
+    unet=unet.eval().to(torch.bfloat16)
+    vae=AutoencoderKL.from_pretrained(str(models/"sd-vae"),local_files_only=True).eval()
+    pe=PositionalEncoding(d_model=384).eval()
+    step=torch.tensor([0])
+    reports=[]
+    def frames():
+        with torch.inference_mode():
+            for host in voices:
+                e=manifest["cameras"][host];roi=e["faces"][host]
+                assert sha(archive/e["file"])==e["sha256"]
+                rec=next(v for v in mr["cameras"] if v["camera"]==host)
+                assert rec["source_sha256"]==e["sha256"]
+                clip=motion/f"{host}-motion-smoke.mp4"
+                info=probe(clip);v=info["streams"][0]
+                assert (v["width"],v["height"],int(v["nb_frames"]))==(1920,1080,25)
+                cap=cv2.VideoCapture(str(clip));t=time.monotonic();changed=[];previous=None;protected=0
+                try:
+                    for i in range(25):
+                        ok,bgr=cap.read();assert ok
+                        frame=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)
+                        x0,y0,x1,y1=roi
+                        local=bgr[y0:y1,x0:x1]
+                        fd=cv2.FaceDetectorYN.create(str(detector),"",(local.shape[1],local.shape[0]),score_threshold=.75,nms_threshold=.3,top_k=20)
+                        _,faces=fd.detect(local)
+                        assert faces is not None and len(faces)==1,(host,i)
+                        x,y,bw,bh=faces[0,:4]
+                        l=max(x0,int(x0+x-.07*bw));r=min(x1,int(x0+x+bw*1.07))
+                        top=max(y0,int(y0+y-.07*bh));bottom=min(y1,int(y0+y+bh*1.10))
+                        assert r-l>=96 and bottom-top>=96
+                        crop=frame[top:bottom,l:r].copy()
+                        rgb=cv2.resize(crop,(256,256),interpolation=cv2.INTER_LANCZOS4)
+                        img=torch.from_numpy(rgb.copy()).permute(2,0,1)[None].float()/127.5-1
+                        masked=img.clone();masked[:,:,128:,:]=-1
+                        latent=torch.cat([vae.encode(masked).latent_dist.sample(),vae.encode(img).latent_dist.sample()],1)*vae.config.scaling_factor
+                        cond=pe(chunks[host][i:i+1]).to(torch.bfloat16)
+                        pred=unet(latent.to(torch.bfloat16),step,encoder_hidden_states=cond).sample.float()
+                        result=vae.decode(pred/vae.config.scaling_factor).sample
+                        assert torch.isfinite(result).all()
+                        arr=((result[0].permute(1,2,0)/2+.5).clamp(0,1).numpy()*255).round().astype(np.uint8)
+                        # Lower-face feathered blend only; protect all pixels above the eye floor.
+                        patch=cv2.resize(arr,(r-l,bottom-top))
+                        mask=Image.new("L",(r-l,bottom-top),0)
+                        ImageDraw.Draw(mask).ellipse((4,0,r-l-5,bottom-top-4),fill=255)
+                        mask=mask.filter(ImageFilter.GaussianBlur(7))
+                        # YuNet eye landmarks are in crop-local coordinates.
+                        eye_floor=min(bottom,max(top+int(.50*(bottom-top)),int(y0+max(faces[0,5],faces[0,7])+0.08*bh)))
+                        alpha=np.asarray(mask).astype(np.float32)/255
+                        alpha[:eye_floor-top,:]=0
+                        alpha*=np.clip((np.arange(bottom-top)[:,None]-(eye_floor-top))/10,0,1)
+                        alpha[:,-2:]=0;alpha[:,:2]=0;alpha[-2:,:]=0
+                        dst=frame.copy()
+                        dst[top:bottom,l:r]=np.rint(crop*(1-alpha[:,:,None])+patch*alpha[:,:,None]).astype(np.uint8)
+                        assert np.array_equal(dst[:eye_floor],frame[:eye_floor]);protected+=1
+                        diff=dst.astype(np.int16)-frame.astype(np.int16)
+                        diff[top:bottom,l:r]=0
+                        assert not np.any(diff)
+                        changed.append(float(np.mean(np.abs(dst[top:bottom,l:r].astype(np.float32)-crop.astype(np.float32)))))
+                        if i in (0,12,24):Image.fromarray(dst).save(out/f"{host}-{i:02}.png")
+                        print("V3_MUSETALK_FRAME",host,i+1,25,flush=True)
+                        yield Image.fromarray(dst)
+                    assert max(changed)>.1
+                    reports.append(dict(host=host,frames=25,elapsed_s=time.monotonic()-t,eye_region_preserved=protected,mean_local_delta=float(np.mean(changed))))
+                finally:cap.release()
+    picture=out/"picture.mp4"
+    encode(frames(),50,(1920,1080),picture)
+    final=out/"podcast-v3-2s-lipsync-smoke.mp4"
+    mux(picture,out/"dialogue.wav",out/"subtitles.ass",final,50)
+    report=dict(real_musetalk_v15_cpu_inference=True,real_liveportrait_input=True,frames=50,duration_s=2,hosts=reports,
+        elapsed_s=time.monotonic()-started,upper_eye_frames_preserved=sum(r["eye_region_preserved"] for r in reports),
+        lip_sync_visual_review=False,blink_verified=False,identity_review=False,final_video=False,sha256=sha(final))
+    (out/"report.json").write_text(json.dumps(report,indent=2));print("V3_NATIVE_LIPSYNC_SMOKE",json.dumps(report),flush=True)
+if __name__=="__main__":main()
