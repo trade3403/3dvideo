@@ -35,6 +35,17 @@
       "median_background_drift_px": 11.006574153900146,
       "relative_wrist_excursion_shoulder_units": 0.19785001700876287,
       "reason": "Hand visibility gate and locked-camera diagnostic failed; no sleeve/identity visual review."
+    },
+    {
+      "host": "Alex",
+      "run_id": 50023806937,
+      "artifact_id": 17100453794,
+      "sha256": "8b837b2d3cefbe53f70321cafec3ac20a3afb1ade338a47cd28fd2b9415aa425",
+      "frames": 14,
+      "hand_detected_frames": 3,
+      "median_background_drift_px": 39.5111141204834,
+      "relative_wrist_excursion_shoulder_units": 0.4171743189624518,
+      "reason": "Hand visibility and locked camera failed; no visual approval."
     }
   ],
   "failed_attempts": [
@@ -43,5 +54,10 @@
       "run_id": 49969899304,
       "reason": "All 12 denoise steps finished; mixed BF16 latent / FP32 VAE decoder failed before any frames."
     }
-  ]
+  ],
+  "research_route": {
+    "method": "source-visible articulated 2D rig, locked foreground mask",
+    "scope": "small rest-to-rest forearm/wrist/finger articulation; no 3D cloth simulation, no generative hidden fingers",
+    "next": "obtain consistent unobstructed full upper-body references; use controllable pose-guided generation or recorded body motion if 2D deformation fails visual review"
+  }
 }

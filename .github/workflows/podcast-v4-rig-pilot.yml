@@ -1,0 +1,49 @@
+name: Podcast V4 locked-camera articulated pose rig pilot
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v4/rig_pilot.py','podcast-v4/test_rig_pilot.py','.github/workflows/podcast-v4-rig-pilot.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-rig-pilot
+  cancel-in-progress: false
+jobs:
+  rig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49927386186
+          name: podcast-v3-native-three-camera-corrected-review-required
+          path: candidate-archive
+      - name: Verify source and install CPU-only articulated rig environment
+        run: |
+          set -euo pipefail
+          (cd candidate-archive; sha256sum -c --quiet SHA256SUMS)
+          python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 opencv-contrib-python==4.11.0.86 mediapipe==0.10.21 jax==0.4.35 jaxlib==0.4.35
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python -m py_compile podcast-v4/rig_pilot.py
+          python podcast-v4/test_rig_pilot.py
+      - name: Generate locked-camera body rig candidates from actual visible hand pixels
+        run: |
+          set -euo pipefail
+          timeout 12m python -u podcast-v4/rig_pilot.py --archive candidate-archive --out rig-candidates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-rig-pilot-internal-review
+          path: rig-candidates/
+          retention-days: 30
+          if-no-files-found: error
