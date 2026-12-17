@@ -1,4 +1,4 @@
-"""Two-second internal native scene audio-conditioned MuseTalk smoke.
+"""Speech-length internal native scene audio-conditioned MuseTalk smoke.
 Use real previously rendered LivePortrait frames, not stills or audio-only mux.
 """
 import argparse, hashlib, json, math, subprocess, sys, time, wave, gc, os
@@ -8,6 +8,7 @@ import numpy as np
 import torch
 from PIL import Image,ImageDraw,ImageFilter,ImageChops
 from assemble import encode,mux,probe
+from pilot_timing import pad_turn,source_index
 
 def run(*args):
     subprocess.run([str(a) for a in args],check=True,stdin=subprocess.DEVNULL)
@@ -34,22 +35,31 @@ def main():
     from kokoro import KPipeline
     voices={"Alex":("am_michael","AI helps.","AI 很有帮助。","AI"),"Emma":("af_heart","Agreed.","我同意。","Agreed")}
     k=KPipeline(lang_code="a",repo_id="hexgrad/Kokoro-82M",device="cpu")
-    pcm=[];cues=[]
-    for j,(host,(voice,en,zh,key)) in enumerate(voices.items()):
+    pcm=[];cues=[];turn_frames={};cursor=0
+    for host,(voice,en,zh,key) in voices.items():
         parts=[v.detach().cpu().numpy() if hasattr(v,"detach") else np.asarray(v) for _,_,v in k(en,voice=voice,speed=1.0)]
         x=np.concatenate(parts).reshape(-1)
         assert np.isfinite(x).all() and np.max(np.abs(x))>.01
         raw=out/f"{host}-raw.wav"
-        write_wav(raw,(np.clip(x,-1,1)*32767).astype("<i2").tobytes())
-        # Fit complete short utterance into 25 frames, with a tiny pause.
-        tempo=max(1.0,len(x)/(24000*.94))
-        if tempo>1.6:raise ValueError("Short utterance too long for this pilot")
+        original=(np.clip(x,-1,1)*32767).astype("<i2").tobytes()
+        write_wav(raw,original)
+        data,count=pad_turn(original)
         wav=out/f"{host}.wav"
-        run("ffmpeg","-nostdin","-v","error","-i",raw,"-af",f"atempo={tempo:.8f},apad=whole_dur=1,atrim=duration=1","-ar","24000","-ac","1","-c:a","pcm_s16le",wav)
-        data=read_wav(wav);assert len(data)==48000
-        pcm.append(data)
-        run("ffmpeg","-nostdin","-v","error","-i",wav,"-ar","16000","-ac","1",out/f"{host}-infer.wav")
-        cues.append(dict(en=en,zh=zh,highlight=key,speaker=host,start_frame=j*25,end_frame=(j+1)*25))
+        write_wav(wav,data)
+        assert read_wav(wav)==data and data.startswith(original)
+        pcm.append(data);turn_frames[host]=count
+        run("ffmpeg","-nostdin","-v","error","-i",wav,"-ar","16000","-ac","1","-c:a","pcm_s16le",out/f"{host}-infer.wav")
+        # One extra zero sample for the upstream floor-based Whisper frame calculation.
+        infer=out/f"{host}-infer.wav"
+        with wave.open(str(infer),"rb") as w:
+            params=w.getparams();samples=w.readframes(w.getnframes())
+        assert params.framerate==16000 and params.nchannels==1 and params.sampwidth==2 and len(samples)==count*640*2
+        with wave.open(str(infer),"wb") as w:
+            w.setparams(params);w.writeframes(samples+b"\0\0")
+        cues.append(dict(en=en,zh=zh,highlight=key,speaker=host,start_frame=cursor,end_frame=cursor+count))
+        cursor+=count
+        print("V3_TURN_TIMING",json.dumps(dict(host=host,raw_samples=len(original)//2,frames=count,duration_s=count/25,tempo=1.0)),flush=True)
+    total_frames=cursor
     write_wav(out/"dialogue.wav",b"".join(pcm))
     write_ass(out/"subtitles.ass",cues)
     del k,parts,x;gc.collect()
@@ -67,12 +77,20 @@ def main():
         for host in voices:
             feats,n=ap.get_audio_feature(str(out/f"{host}-infer.wav"))
             chunks[host]=ap.get_whisper_chunk(feats,device,dtype,whisper,n,fps=25)
-            assert len(chunks[host])==25
+            assert len(chunks[host])==turn_frames[host]
     del whisper,ap,feats;gc.collect()
     unet=UNet2DConditionModel(**json.loads((models/"musetalkV15/musetalk.json").read_text()))
     w=torch.load(models/"musetalkV15/unet.pth",map_location="cpu",weights_only=True)
     unet.load_state_dict(w,strict=True);del w;gc.collect()
-    unet=unet.eval().to(torch.bfloat16)
+    with torch.inference_mode():
+        t=time.monotonic();x=torch.ones((1024,1024),dtype=torch.bfloat16)
+        for _ in range(3):y=x@x
+        assert torch.isfinite(y).all()
+        elapsed=time.monotonic()-t
+    del x,y
+    unet_dtype=torch.bfloat16 if elapsed<=.5 else torch.float32
+    print("V3_LIPSYNC_CPU_MODE",json.dumps(dict(bf16_benchmark_s=elapsed,dtype=str(unet_dtype))),flush=True)
+    unet=unet.eval().to(unet_dtype)
     vae=AutoencoderKL.from_pretrained(str(models/"sd-vae"),local_files_only=True).eval()
     pe=PositionalEncoding(d_model=384).eval()
     step=torch.tensor([0])
@@ -89,8 +107,14 @@ def main():
                 assert (v["width"],v["height"],int(v["nb_frames"]))==(1920,1080,25)
                 cap=cv2.VideoCapture(str(clip));t=time.monotonic();changed=[];previous=None;protected=0
                 try:
-                    for i in range(25):
+                    source=[]
+                    for _ in range(25):
                         ok,bgr=cap.read();assert ok
+                        source.append(bgr)
+                    cap.release()
+                    count=turn_frames[host]
+                    for i in range(count):
+                        bgr=source[source_index(i,count,25)]
                         frame=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)
                         x0,y0,x1,y1=roi
                         local=bgr[y0:y1,x0:x1]
@@ -106,8 +130,8 @@ def main():
                         img=torch.from_numpy(rgb.copy()).permute(2,0,1)[None].float()/127.5-1
                         masked=img.clone();masked[:,:,128:,:]=-1
                         latent=torch.cat([vae.encode(masked).latent_dist.sample(),vae.encode(img).latent_dist.sample()],1)*vae.config.scaling_factor
-                        cond=pe(chunks[host][i:i+1]).to(torch.bfloat16)
-                        pred=unet(latent.to(torch.bfloat16),step,encoder_hidden_states=cond).sample.float()
+                        cond=pe(chunks[host][i:i+1]).to(unet_dtype)
+                        pred=unet(latent.to(unet_dtype),step,encoder_hidden_states=cond).sample.float()
                         result=vae.decode(pred/vae.config.scaling_factor).sample
                         assert torch.isfinite(result).all()
                         arr=((result[0].permute(1,2,0)/2+.5).clamp(0,1).numpy()*255).round().astype(np.uint8)
@@ -129,17 +153,17 @@ def main():
                         diff[top:bottom,l:r]=0
                         assert not np.any(diff)
                         changed.append(float(np.mean(np.abs(dst[top:bottom,l:r].astype(np.float32)-crop.astype(np.float32)))))
-                        if i in (0,12,24):Image.fromarray(dst).save(out/f"{host}-{i:02}.png")
-                        print("V3_MUSETALK_FRAME",host,i+1,25,flush=True)
+                        if i in (0,count//2,count-1):Image.fromarray(dst).save(out/f"{host}-{i:02}.png")
+                        print("V3_MUSETALK_FRAME",host,i+1,count,flush=True)
                         yield Image.fromarray(dst)
                     assert max(changed)>.1
-                    reports.append(dict(host=host,frames=25,elapsed_s=time.monotonic()-t,eye_region_preserved=protected,mean_local_delta=float(np.mean(changed))))
+                    reports.append(dict(host=host,frames=count,source_motion_frames=25,retimed_motion=True,elapsed_s=time.monotonic()-t,eye_region_preserved=protected,mean_local_delta=float(np.mean(changed))))
                 finally:cap.release()
     picture=out/"picture.mp4"
-    encode(frames(),50,(1920,1080),picture)
-    final=out/"podcast-v3-2s-lipsync-smoke.mp4"
-    mux(picture,out/"dialogue.wav",out/"subtitles.ass",final,50)
-    report=dict(real_musetalk_v15_cpu_inference=True,real_liveportrait_input=True,frames=50,duration_s=2,hosts=reports,
+    encode(frames(),total_frames,(1920,1080),picture)
+    final=out/"podcast-v3-lipsync-smoke.mp4"
+    mux(picture,out/"dialogue.wav",out/"subtitles.ass",final,total_frames)
+    report=dict(real_musetalk_v15_cpu_inference=True,real_liveportrait_input=True,frames=total_frames,duration_s=total_frames/25,hosts=reports,unet_dtype=str(unet_dtype),source_motion_retimed=True,tts_tempo=1.0,
         elapsed_s=time.monotonic()-started,upper_eye_frames_preserved=sum(r["eye_region_preserved"] for r in reports),
         lip_sync_visual_review=False,blink_verified=False,identity_review=False,final_video=False,sha256=sha(final))
     (out/"report.json").write_text(json.dumps(report,indent=2));print("V3_NATIVE_LIPSYNC_SMOKE",json.dumps(report),flush=True)
