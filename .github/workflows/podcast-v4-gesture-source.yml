@@ -1,0 +1,114 @@
+name: Podcast V4.2.1 recorded gesture track source probe
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v4-gesture-source.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-gesture-source
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Discover GESRes coordinate files and inspect one bounded sample
+        run: |
+          set -euo pipefail
+          python -u - <<'PY'
+          import csv,hashlib,io,json,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          out=Path('gesture-source');out.mkdir(exist_ok=False)
+          report={'stage':'V4.2.1','source':'GESRes: Hensel, Cheng and Marsella (2025)','doi':'10.17605/OSF.IO/9ZKFM','paper':'https://pmc.ncbi.nlm.nih.gov/articles/PMC12589646/','annotation_license_reported':'CC BY','video_license_reported':'CC BY-NC-SA where licensed','tracking_file_license_verified':False,'source_runs':[50048735160,50053727502],'calibration_frames':275,'approved_assets':0,'approved_recorded_drivers':0,'real_video_downloaded':False,'new_video_rendered':False,'lan_deployed':False,'musetalk_changed':False,'files':[]}
+          def permitted(url):
+              p=urlsplit(url)
+              return p.scheme=='https' and p.hostname in ('api.osf.io','osf.io','files.osf.io','waterbutler.osf.io')
+          def get(url,limit):
+              if not permitted(url):raise ValueError('Unexpected OSF endpoint')
+              last=None
+              for attempt in range(3):
+                  try:
+                      with urlopen(Request(url,headers={'User-Agent':'3dvideo-research-intake/1.0','Accept':'*/*'}),timeout=25) as response:
+                          data=response.read(limit+1)
+                          if len(data)>limit:raise ValueError('Response exceeds size limit')
+                          return data
+                  except (OSError,TimeoutError) as exc:
+                      last=exc;time.sleep(2**attempt)
+              raise RuntimeError(f'OSF fetch failed: {last}')
+          def pages(url,maximum=4):
+              for _ in range(maximum):
+                  if not url:return
+                  obj=json.loads(get(url,2*1024*1024))
+                  yield from obj.get('data',[])
+                  url=obj.get('links',{}).get('next')
+              if url:report['listing_truncated']=True
+          def describe(item):
+              a=item.get('attributes',{})
+              return {'id':item.get('id'),'name':a.get('name'),'kind':a.get('kind'),'size':a.get('size'),'modified':a.get('date_modified')}
+          def folder_link(item):
+              return item.get('relationships',{}).get('files',{}).get('links',{}).get('related',{}).get('href')
+          def shape(obj,depth=0):
+              if depth>=3:return type(obj).__name__
+              if isinstance(obj,dict):return {str(k)[:100]:shape(v,depth+1) for k,v in list(obj.items())[:20]}
+              if isinstance(obj,list):return {'type':'list','length':len(obj),'first':shape(obj[0],depth+1) if obj else None}
+              return type(obj).__name__
+          try:
+              node=json.loads(get('https://api.osf.io/v2/nodes/9zkfm/',2*1024*1024))['data']
+              report['project_title']=node['attributes'].get('title')
+              report['project_license_relationship']=node.get('relationships',{}).get('license',{})
+              roots=list(pages('https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'))
+              report['root_listing']=[describe(i) for i in roots]
+              dirs=[i for i in roots if i.get('attributes',{}).get('kind')=='folder' and 'tracking' in (i['attributes'].get('name') or '').lower()]
+              if not dirs:raise ValueError('No tracking-data folder found in bounded listing')
+              candidates=[];queue=[(i,0) for i in dirs];visited=0
+              while queue and visited<8:
+                  folder,depth=queue.pop(0);link=folder_link(folder)
+                  if not link:continue
+                  visited+=1
+                  for i in pages(link,2):
+                      a=i.get('attributes',{});d=describe(i);report['files'].append(d)
+                      if a.get('kind')=='folder' and depth<2:queue.append((i,depth+1))
+                      elif a.get('kind')=='file' and str(a.get('name','')).lower().endswith(('.csv','.json')) and isinstance(a.get('size'),int) and 0<a['size']<=8*1024*1024 and i.get('links',{}).get('download'):
+                          candidates.append(i)
+                  if candidates:break
+              report['eligible_bounded_text_files']=len(candidates)
+              if not candidates:raise ValueError('No bounded CSV/JSON tracking sample found')
+              # Inspect one coordinate file only; no raw external data in uploaded artifacts.
+              selected=min(candidates,key=lambda i:(i['attributes']['size'],i['attributes']['name']))
+              data=get(selected['links']['download'],8*1024*1024)
+              info=describe(selected);info['download_sha256']=hashlib.sha256(data).hexdigest();info['download_bytes']=len(data)
+              info['source_url']=selected['links']['download']
+              if info['name'].lower().endswith('.json'):
+                  info['schema']=shape(json.loads(data.decode('utf-8-sig')))
+              else:
+                  reader=csv.reader(io.StringIO(data.decode('utf-8-sig')))
+                  header=next(reader);assert header
+                  info['column_count']=len(header);info['headers']=header[:150]
+                  info['row_count']=sum(1 for r in reader if r)
+              report['sample']=info
+              report['sample_retrieved']=True
+              report['next']='Verify per-file tracking license and coordinate units; build a deterministic parser and quality gates before any retargeting.'
+          except Exception as exc:
+              report['sample_retrieved']=False
+              report['blocker']=f'{type(exc).__name__}: {exc}'
+          (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
+          print('V4_GESTURE_SOURCE',json.dumps({k:v for k,v in report.items() if k not in ('files','root_listing')},allow_nan=False),flush=True)
+          if not report['sample_retrieved']:raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-gesture-source-probe
+          path: gesture-source/
+          retention-days: 30
+          if-no-files-found: warn
