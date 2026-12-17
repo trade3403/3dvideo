@@ -1,0 +1,135 @@
+name: Podcast V4.2 motion reference intake calibration
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v4-motion-intake.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-motion-intake
+  cancel-in-progress: false
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49959474149
+          name: podcast-v3-pilot8-motion-Alex
+          path: controls/face/Alex
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49959474149
+          name: podcast-v3-pilot8-motion-Emma
+          path: controls/face/Emma
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50048735160
+          name: podcast-v4-rig-mesh-internal-review
+          path: controls/mesh
+      - name: Calibrate source motion tracks without generating new footage
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 opencv-contrib-python==4.11.0.86 mediapipe==0.10.21 jax==0.4.35 jaxlib==0.4.35
+          PYTHONPATH=podcast-v4 python -u - <<'PY'
+          import json
+          from pathlib import Path
+          import cv2
+          import numpy as np
+          import mediapipe as mp
+          from PIL import Image
+          from rig_pilot import sha, EXPECTED, detect_pose, detect_hands
+          root=Path('controls')
+          out=Path('motion-intake');out.mkdir(exist_ok=False)
+          mesh=json.loads((root/'mesh/report.json').read_text())
+          assert mesh['approved_assets']==0
+          pinned={'Alex':'281d5127ec0f27af3ae2c33116888c2ba3761b57b8dad07cc44b9f59b50c1d50','Emma':'75d9be108b77c8a6525c265b83a03619d79a3f6846920a69f89b8fadcd942dad'}
+          def raw(path):
+              with Image.open(path) as im: return np.asarray(im.convert('RGB')).copy()
+          def pixel_delta(a,b):
+              d=np.abs(a.astype(np.int16)-b.astype(np.int16))
+              return {'mean_abs_rgb':float(d.mean()),'fraction_pixels_max_channel_gt_2':float(np.mean(d.max(axis=2)>2))}
+          def crop(a,roi):
+              x,y,r,b=roi
+              return a[y:b,x:r]
+          # Exact static and translated test fixtures for pixel-motion measurements.
+          z=np.zeros((30,30,3),np.uint8);z[10:20,10:20]=255
+          assert pixel_delta(z,z)['mean_abs_rgb']==0
+          assert pixel_delta(z,np.roll(z,3,axis=1))['fraction_pixels_max_channel_gt_2']>0
+          reports=[]
+          with mp.solutions.pose.Pose(static_image_mode=True,model_complexity=1,enable_segmentation=True,min_detection_confidence=.5) as pose, mp.solutions.hands.Hands(static_image_mode=True,max_num_hands=2,min_detection_confidence=.5) as hands:
+              for host in ('Alex','Emma'):
+                  variant='protected_fingers' if host=='Alex' else 'half_all'
+                  m=next(r for r in mesh['reports'] if r['host']==host and r['variant']==variant)
+                  assert not m['diagnostic_pass'] and not m['asset_approved']
+                  assert m['source_sha256']==EXPECTED[host] and m['clip_sha256']==pinned[host]
+                  roi=m['roi']
+                  for kind in ('face_only_negative_control','rejected_mesh_motion_control'):
+                      negative=kind.startswith('face')
+                      folder=root/'face'/host if negative else root/'mesh'/host/variant
+                      meta=json.loads((folder/'report.json').read_text()) if negative else m
+                      assert meta['source_sha256']==EXPECTED[host]
+                      assert not meta['visual_acceptance']
+                      clip=folder/('motion.mp4' if negative else 'rig-motion-candidate.mp4')
+                      assert sha(clip)==meta['clip_sha256']
+                      n=meta['frames']; assert n==(75 if host=='Alex' else 100) if negative else n==50
+                      if negative:
+                          a=raw(folder/'frame-000.png');b=raw(folder/f'frame-{n//2:03}.png');c=raw(folder/f'frame-{n-1:03}.png')
+                      else:
+                          a=raw(folder/'frames/000.png');b=raw(folder/'frames/025.png');c=raw(folder/'frames/049.png')
+                          track=json.loads((folder/'skeleton-track.json').read_text())
+                          for i in (0,25,49): assert sha(folder/'frames'/f'{i:03}.png')==track[i]['sha256']
+                      exact=[pixel_delta(crop(a,roi),crop(q,roi)) for q in (b,c)]
+                      if negative: assert all(v['mean_abs_rgb']==0 for v in exact),'Face-only control unexpectedly moves body ROI'
+                      else: assert exact[0]['mean_abs_rgb']>0 and exact[1]['mean_abs_rgb']==0
+                      cap=cv2.VideoCapture(str(clip))
+                      assert cap.isOpened() and abs(cap.get(cv2.CAP_PROP_FPS)-25)<.05
+                      rows=[];first=None
+                      while True:
+                          ok,bgr=cap.read()
+                          if not ok:break
+                          arr=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)
+                          assert arr.shape==(1080,1920,3)
+                          region=crop(arr,roi)
+                          if first is None:first=region.copy()
+                          p,_=detect_pose(arr,pose)
+                          found=detect_hands(arr,hands,[('full',(0,0,1920,1080))])
+                          row={'frame':len(rows),'time_s':len(rows)/25,'pose_pixel_xy_visibility':None,'shoulder_relative_pose':None,'hands_pixel_xy':[pts.tolist() for _,pts in found],'body_roi_delta':pixel_delta(first,region)}
+                          if p is not None and np.isfinite(p).all():
+                              row['pose_pixel_xy_visibility']=p.tolist()
+                              center=(p[11,:2]+p[12,:2])/2
+                              span=float(np.linalg.norm(p[11,:2]-p[12,:2]))
+                              if span>60 and min(p[11,2],p[12,2])>=.5:
+                                  row['shoulder_relative_pose']=np.column_stack(((p[:,:2]-center)/span,p[:,2])).tolist()
+                          rows.append(row)
+                      cap.release()
+                      assert len(rows)==n
+                      count=sum(r['pose_pixel_xy_visibility'] is not None for r in rows)
+                      both=sum(len(r['hands_pixel_xy'])>=2 for r in rows)
+                      any_hand=sum(bool(r['hands_pixel_xy']) for r in rows)
+                      result={'host':host,'control':kind,'source_clip_sha256':meta['clip_sha256'],'frames':n,'fps':25,'body_roi':roi,'raw_mid_end_delta':exact,'pose_frames':count,'normalized_pose_frames':sum(r['shoulder_relative_pose'] is not None for r in rows),'one_or_more_hand_frames':any_hand,'two_hand_frames':both,'max_decoded_body_roi_mean_abs_rgb':max(r['body_roi_delta']['mean_abs_rgb'] for r in rows),'driver_eligible':False,'asset_approved':False,'visual_acceptance':False,'reason':'Known face-only negative control' if negative else 'Rejected 2D image deformation; not recorded natural motion'}
+                      (out/f'{host}-{kind}-track.json').write_text(json.dumps({'summary':result,'frames':rows},allow_nan=False))
+                      reports.append(result);print('V4_MOTION_INTAKE',json.dumps(result,allow_nan=False),flush=True)
+          # A real driver must be separately sourced with permission, fixed camera,
+          # visible shoulder/elbow/wrist and fingers, continuous usable motion,
+          # and independently verified identity/wardrobe/studio for appearance assets.
+          result={'stage':'V4.2 reference intake calibration','source_runs':[49959474149,50048735160],'mesh_artifact':17115945167,'real_recorded_drivers_available':0,'approved_assets':0,'rendered_new_frames':False,'final_video':False,'lan_deployed':False,'musetalk_changed':False,'reports':reports,'next':'Acquire rights-cleared fixed-camera upper-body motion references; use these coordinate tracks to validate a pose-guided renderer. No promotion on control tests.'}
+          (out/'report.json').write_text(json.dumps(result,indent=2,allow_nan=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-motion-intake-calibration-internal
+          path: motion-intake/
+          retention-days: 30
+          if-no-files-found: error
