@@ -1,0 +1,64 @@
+name: Podcast V4 whole-body motion feasibility
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['podcast-v4/body_motion_candidate.py','.github/workflows/podcast-v4-body-motion.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-body-motion
+  cancel-in-progress: false
+jobs:
+  candidate:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        host: [Alex, Emma]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      HOST: ${{ matrix.host }}
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49927386186
+          name: podcast-v3-native-three-camera-corrected-review-required
+          path: candidate-archive
+      - name: Prepare independent body-motion research environment
+        run: |
+          set -euo pipefail
+          (cd candidate-archive; sha256sum -c --quiet SHA256SUMS)
+          python -m pip install --no-cache-dir torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-cache-dir diffusers==0.32.2 transformers==4.46.3 accelerate==1.2.1 huggingface_hub==0.30.2 safetensors==0.5.2 numpy==1.26.4 Pillow==11.3.0 opencv-contrib-python==4.11.0.86 mediapipe==0.10.21 jax==0.4.35 jaxlib==0.4.35
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python -m py_compile podcast-v4/body_motion_candidate.py
+          python -c 'from diffusers import StableVideoDiffusionPipeline; import mediapipe as mp; assert hasattr(mp.solutions,"hands")'
+          free -h
+          df -h .
+      - name: Generate actual whole-frame neural motion and measure pose and hand visibility
+        run: |
+          set -euo pipefail
+          timeout 85m python -u podcast-v4/body_motion_candidate.py --archive candidate-archive --host "$HOST" --out body-candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-body-motion-${{ matrix.host }}-internal-review
+          path: body-candidate/
+          retention-days: 30
+          if-no-files-found: ignore

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "scope": "internal research; not approved for production",
+  "scene_id": "studio-tech-v4-pending",
+  "sources": {
+    "Alex": "d4c4845aded6cea53e927fbc16d28ebbe0e35564113899da9233517ac34a9ba4",
+    "Emma": "9d13765cd5cd3f3d7aabb89f68b5aff5bc096107b6004531f8ff67ca45d7ca7f"
+  },
+  "planned_categories": [
+    "rest_breathing",
+    "subtle_open_hand_gesture",
+    "forearm_shift",
+    "listening_nod",
+    "return_to_rest"
+  ],
+  "required_human_reviews": [
+    "stable identity",
+    "matching studio and wardrobe between cameras",
+    "finger anatomy and contact",
+    "coordinated wrist forearm and sleeve",
+    "no camera/background drift",
+    "natural start/end transitions",
+    "rights"
+  ],
+  "accepted_assets": [],
+  "reuse_rule": "Only accepted clips with matching scene, wardrobe and camera; no face-only motion counted as body motion. Keep MuseTalk V1.5 for speech."
+}
