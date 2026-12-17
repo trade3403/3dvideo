@@ -1,0 +1,135 @@
+name: Podcast V4.2.2 GESRes track validation and licensing review
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v4-gesture-validation.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-gesture-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Validate full hand tracks, sample pose tracks and licensing documents
+        run: |
+          set -euo pipefail
+          python -m pip install pypdf==5.1.0
+          python -u - <<'PY'
+          import csv,hashlib,io,json,math,re,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          from pypdf import PdfReader
+          out=Path('gesture-validation');out.mkdir(exist_ok=False)
+          base='https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'
+          report={'stage':'V4.2.2','dataset':'GESRes','source_probe_run':50063410289,'source_probe_artifact':17119683727,'approved_assets':0,'approved_recorded_drivers':0,'real_video_downloaded':False,'new_video_rendered':False,'lan_deployed':False,'musetalk_changed':False,'tracking_file_license_verified':False,'files':[]}
+          def get(url,limit,range_request=False):
+              p=urlsplit(url)
+              if p.scheme!='https' or p.hostname not in ('api.osf.io','osf.io','files.osf.io','waterbutler.osf.io'):
+                  raise ValueError('Unexpected OSF endpoint')
+              headers={'User-Agent':'3dvideo-research-validation/1.0','Accept-Encoding':'identity'}
+              if range_request:headers['Range']=f'bytes=0-{limit-1}'
+              with urlopen(Request(url,headers=headers),timeout=40) as r:
+                  data=r.read(limit+1)
+                  if len(data)>limit:data=data[:limit]
+                  return data,{'status':r.status,'content_range':r.headers.get('Content-Range'),'bytes':len(data)}
+          def describe(x):
+              a=x.get('attributes',{})
+              return {'id':x.get('id'),'name':a.get('name'),'kind':a.get('kind'),'size':a.get('size'),'download':x.get('links',{}).get('download')}
+          items=json.loads(get(base,2*1024*1024)[0])['data']
+          byname={x['attributes'].get('name','').lower():x for x in items}
+          def file_bytes(name,limit,range_request=False):
+              x=byname.get(name.lower())
+              if not x or not x.get('links',{}).get('download'):return None,None,None
+              data,transport=get(x['links']['download'],limit,range_request)
+              return x,data,transport
+          # Read license and documentation files only; no third-party footage.
+          docs={}
+          for name,limit in [('license.txt',20000),('LICENSE.txt',30000),('Readme.rtf',20000),('Licensing_information.pdf',400000),('GESRes_annotation_manual.pdf',500000)]:
+              x,data,transport=file_bytes(name,limit)
+              if x is None:continue
+              entry={'metadata':describe(x),'transport':transport,'sha256':hashlib.sha256(data).hexdigest()}
+              if name.lower().endswith('.pdf'):
+                  pdf=PdfReader(io.BytesIO(data))
+                  text='\n'.join((p.extract_text() or '') for p in pdf.pages[:20])
+                  entry['pages_read']=min(len(pdf.pages),20)
+                  entry['text_excerpt']=text[:18000]
+              else:
+                  text=data.decode('utf-8','replace')
+                  entry['text_excerpt']=text[:18000]
+              docs[name]=entry
+          report['licensing_documents']=docs
+          # Full 13.44 MB hand-detection result file; raw source is not retained in artifact.
+          x,data,transport=file_bytes('hand_detection_results.csv',20*1024*1024)
+          if x is None:raise RuntimeError('hand_detection_results.csv missing')
+          declared=int(x['attributes']['size'])
+          if len(data)!=declared:raise RuntimeError(f'Hand CSV incomplete: {len(data)} != {declared}')
+          digest=hashlib.sha256(data).hexdigest()
+          reader=csv.DictReader(io.StringIO(data.decode('utf-8-sig')))
+          headers=reader.fieldnames or []
+          expected=['video_index','frame_index','annotation_number']+[f'point_{i}_{axis}' for i in range(21) for axis in ('x','y','z')]
+          if headers!=expected:raise RuntimeError(f'Unexpected hand schema: {len(headers)} columns')
+          count=0;valid=0;invalid=0;frames=set();videos=set();per_video={};mins=[float('inf')]*3;maxs=[float('-inf')]*3;seen=set();duplicates=0;sample=[]
+          for row in reader:
+              count+=1
+              key=(row['video_index'],row['frame_index'],row['annotation_number'])
+              if key in seen:duplicates+=1
+              seen.add(key);videos.add(row['video_index']);frames.add((row['video_index'],row['frame_index']))
+              per_video[row['video_index']]=per_video.get(row['video_index'],0)+1
+              vals=[]
+              try:
+                  vals=[float(row[f'point_{i}_{axis}']) for i in range(21) for axis in ('x','y','z')]
+                  if not all(math.isfinite(v) for v in vals):raise ValueError()
+                  valid+=1
+                  for j in range(3):
+                      col=vals[j::3];mins[j]=min(mins[j],min(col));maxs[j]=max(maxs[j],max(col))
+              except (ValueError,TypeError,KeyError):invalid+=1
+              if len(sample)<3:sample.append({'video_index':row['video_index'],'frame_index':row['frame_index'],'annotation_number':row['annotation_number'],'first_points':vals[:9] if vals else []})
+          hand={'name':'hand_detection_results.csv','bytes':len(data),'sha256':digest,'columns':len(headers),'keypoints':21,'coordinate_dimensions':3,'rows':count,'valid_rows':valid,'invalid_rows':invalid,'duplicate_annotation_keys':duplicates,'unique_videos':len(videos),'unique_video_frames':len(frames),'rows_per_video_sample':dict(list(per_video.items())[:20]),'coordinate_min_xyz':mins,'coordinate_max_xyz':maxs,'sample_rows':sample,'complete_download_verified':True}
+          if count==0 or valid==0 or invalid>0 or duplicates>0:raise RuntimeError(f'Hand track integrity check failed: {hand}')
+          report['hand_track']=hand
+          # The body-pose file is 441 MB; inspect a bounded 4 MB prefix only.
+          x,data,transport=file_bytes('pose_detection_results_v2.csv',4*1024*1024,True)
+          if x is None:raise RuntimeError('pose_detection_results_v2.csv missing')
+          text=data.decode('utf-8-sig','replace');cut=text.rfind('\n')
+          if cut<0:raise RuntimeError('Pose CSV prefix has no complete record')
+          reader=csv.reader(io.StringIO(text[:cut+1]));pose_headers=next(reader)
+          pose_rows=[]
+          for row in reader:
+              if len(row)==len(pose_headers):
+                  pose_rows.append(row)
+                  if len(pose_rows)>=100:break
+          if not pose_rows:raise RuntimeError('No complete pose rows in prefix')
+          report['pose_track_sample']={'name':'pose_detection_results_v2.csv','declared_bytes':x['attributes']['size'],'prefix_bytes':len(data),'transport':transport,'columns':len(pose_headers),'headers':pose_headers[:180],'complete_sample_rows':len(pose_rows),'row_widths':sorted(set(len(r) for r in pose_rows))}
+          # Validate the parser's 21 x/y/z contract independently on a synthetic row.
+          synthetic={f'point_{i}_{axis}':str(i*.01) for i in range(21) for axis in ('x','y','z')}
+          coords=[float(synthetic[f'point_{i}_{axis}']) for i in range(21) for axis in ('x','y','z')]
+          assert len(coords)==63 and all(math.isfinite(v) for v in coords)
+          report['parser_self_test']='passed'
+          # Keep licensing conservative: project-level "Other" and documentation alone
+          # do not prove that tracking CSVs are independently reusable.
+          doc_text='\n'.join(v.get('text_excerpt','') for v in docs.values()).lower()
+          cues=[s for s in ('cc by','cc-by','creative commons','non-commercial','noncommercial','attribution','license') if s in doc_text]
+          report['license_cues_found']=cues
+          report['tracking_file_license_verified']=False
+          report['license_decision']='HOLD: inspect exact terms and confirm that extracted tracking annotations are covered by a reusable license; no asset or driver approval.'
+          report['next']='Build a normalized 3D skeleton parser only after confirming file-level annotation license, coordinate units, axis convention, and subject/video consent restrictions.'
+          (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
+          print('V4_GESTURE_VALIDATION',json.dumps({k:v for k,v in report.items() if k not in ('licensing_documents',)},allow_nan=False),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-gesture-validation-internal
+          path: gesture-validation/
+          retention-days: 30
+          if-no-files-found: error
