@@ -142,7 +142,7 @@ def render(source,seg,elbow,wrist,hand,out):
     info=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",str(clip)]))["streams"][0]
     assert (info["width"],info["height"],int(info["nb_frames"]),info["avg_frame_rate"])==(w,h,N,"25/1")
     (out/"skeleton-track.json").write_text(json.dumps(sequence,indent=2))
-    return dict(roi=[x,y,r,b],frames=N,fps=25,duration_s=2,clip_sha256=sha(clip),
+    return dict(roi=[int(v) for v in (x,y,r,b)],frames=N,fps=25,duration_s=2,clip_sha256=sha(clip),
         max_warp_px=max(displacements),max_local_frame_delta=max(changed),background_pixels_exact_before_encode=True,
         source_rest_endpoints_exact=True,independent_finger_joint_commands=True,actual_2d_pixel_warp=True,
         three_d_cloth_simulation=False,neural_body_motion=False,unseen_anatomy_generated=False)
