@@ -25,9 +25,10 @@ jobs:
           set -euo pipefail
           python -u - <<'PY'
           import csv,hashlib,io,json,time
+          from itertools import islice
           from pathlib import Path
           from urllib.request import Request,urlopen
-          from urllib.parse import urlsplit
+          from urllib.parse import urlsplit,quote
           out=Path('gesture-source');out.mkdir(exist_ok=False)
           report={'stage':'V4.2.1','source':'GESRes: Hensel, Cheng and Marsella (2025)','doi':'10.17605/OSF.IO/9ZKFM','paper':'https://pmc.ncbi.nlm.nih.gov/articles/PMC12589646/','annotation_license_reported':'CC BY','video_license_reported':'CC BY-NC-SA where licensed','tracking_file_license_verified':False,'source_runs':[50048735160,50053727502],'calibration_frames':275,'approved_assets':0,'approved_recorded_drivers':0,'real_video_downloaded':False,'new_video_rendered':False,'lan_deployed':False,'musetalk_changed':False,'files':[]}
           def permitted(url):
@@ -50,13 +51,43 @@ jobs:
                   if not url:return
                   obj=json.loads(get(url,2*1024*1024))
                   yield from obj.get('data',[])
-                  url=obj.get('links',{}).get('next')
+                  url=href(obj.get('links',{}).get('next'))
               if url:report['listing_truncated']=True
           def describe(item):
               a=item.get('attributes',{})
               return {'id':item.get('id'),'name':a.get('name'),'kind':a.get('kind'),'size':a.get('size'),'modified':a.get('date_modified')}
+          def href(value):
+              return value.get('href') if isinstance(value,dict) else value if isinstance(value,str) else None
           def folder_link(item):
-              return item.get('relationships',{}).get('files',{}).get('links',{}).get('related',{}).get('href')
+              link=href(item.get('relationships',{}).get('files',{}).get('links',{}).get('related'))
+              if link:return link
+              path=item.get('attributes',{}).get('path')
+              if isinstance(path,str) and path.startswith('/'):
+                  return 'https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'+quote(path.strip('/'),safe='/')+'/'
+              return None
+          def size(item):
+              try:return int(item.get('attributes',{}).get('size'))
+              except (ValueError,TypeError):return None
+          def prefix(url,limit):
+              if not permitted(url):raise ValueError('Unexpected OSF download endpoint')
+              # Range is optional server-side; read at most limit+1 bytes even if ignored.
+              with urlopen(Request(url,headers={'User-Agent':'3dvideo-research-intake/1.0','Range':f'bytes=0-{limit-1}','Accept-Encoding':'identity'}),timeout=25) as response:
+                  data=response.read(limit+1)
+                  return data[:limit],{'http_status':response.status,'content_range':response.headers.get('Content-Range'),'prefix_limit_bytes':limit,'received_bytes':len(data[:limit])}
+          def csv_schema(data,partial):
+              if partial:
+                  cut=data.rfind(b'\n')
+                  if cut<0:raise ValueError('No complete CSV record in bounded prefix')
+                  data=data[:cut+1]
+              reader=csv.reader(io.StringIO(data.decode('utf-8-sig')))
+              header=next(reader);assert len(header)>1
+              rows=list(islice(reader,100))
+              complete=[r for r in rows if len(r)==len(header)]
+              if not complete:raise ValueError('No complete data row in sample')
+              return {'column_count':len(header),'headers':header[:150],'sampled_rows':len(complete),'sampled_row_widths':sorted(set(map(len,rows)))}
+          assert csv_schema(b'x,y\n1,2\n3',True)['sampled_rows']==1
+          assert href({'href':'https://api.osf.io/'})=='https://api.osf.io/'
+          assert size({'attributes':{'size':'9000000'}})==9000000
           def shape(obj,depth=0):
               if depth>=3:return type(obj).__name__
               if isinstance(obj,dict):return {str(k)[:100]:shape(v,depth+1) for k,v in list(obj.items())[:20]}
@@ -66,38 +97,47 @@ jobs:
               node=json.loads(get('https://api.osf.io/v2/nodes/9zkfm/',2*1024*1024))['data']
               report['project_title']=node['attributes'].get('title')
               report['project_license_relationship']=node.get('relationships',{}).get('license',{})
+              license_url=href(report['project_license_relationship'].get('links',{}).get('related'))
+              if license_url:
+                  lic=json.loads(get(license_url,2*1024*1024))['data']['attributes']
+                  report['project_license_metadata']={k:lic.get(k) for k in ('name','url','text') if k in lic and k!='text'}
+              report['previous_failed_run']=50058409960
+              report['previous_failed_artifact']=17118762385
               roots=list(pages('https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'))
               report['root_listing']=[describe(i) for i in roots]
               dirs=[i for i in roots if i.get('attributes',{}).get('kind')=='folder' and 'tracking' in (i['attributes'].get('name') or '').lower()]
               if not dirs:raise ValueError('No tracking-data folder found in bounded listing')
               candidates=[];queue=[(i,0) for i in dirs];visited=0
-              while queue and visited<8:
+              while queue and visited<12:
                   folder,depth=queue.pop(0);link=folder_link(folder)
-                  if not link:continue
+                  if not link:
+                      report.setdefault('unresolved_folders',[]).append(describe(folder));continue
                   visited+=1
-                  for i in pages(link,2):
+                  for i in pages(link,4):
                       a=i.get('attributes',{});d=describe(i);report['files'].append(d)
-                      if a.get('kind')=='folder' and depth<2:queue.append((i,depth+1))
-                      elif a.get('kind')=='file' and str(a.get('name','')).lower().endswith(('.csv','.json')) and isinstance(a.get('size'),int) and 0<a['size']<=8*1024*1024 and i.get('links',{}).get('download'):
+                      if a.get('kind')=='folder' and depth<4:queue.append((i,depth+1))
+                      elif a.get('kind')=='file' and str(a.get('name','')).lower().endswith(('.csv','.json')) and href(i.get('links',{}).get('download')):
                           candidates.append(i)
-                  if candidates:break
-              report['eligible_bounded_text_files']=len(candidates)
-              if not candidates:raise ValueError('No bounded CSV/JSON tracking sample found')
+                  if any(i['attributes']['name'].lower().endswith('.csv') for i in candidates):break
+              report['discovered_text_files']=len(candidates)
+              print('V4_GESTURE_DIRECTORY',json.dumps({'roots':report['root_listing'],'files':report['files'][:100],'unresolved_folders':report.get('unresolved_folders',[])},allow_nan=False),flush=True)
+              if not candidates:raise ValueError('No CSV/JSON tracking files found in bounded directory walk')
               # Inspect one coordinate file only; no raw external data in uploaded artifacts.
-              selected=min(candidates,key=lambda i:(i['attributes']['size'],i['attributes']['name']))
-              data=get(selected['links']['download'],8*1024*1024)
-              info=describe(selected);info['download_sha256']=hashlib.sha256(data).hexdigest();info['download_bytes']=len(data)
-              info['source_url']=selected['links']['download']
-              if info['name'].lower().endswith('.json'):
-                  info['schema']=shape(json.loads(data.decode('utf-8-sig')))
+              selected=min(candidates,key=lambda i:(not i['attributes']['name'].lower().endswith('.csv'),size(i) if size(i) is not None else float('inf'),i['attributes']['name']))
+              info=describe(selected)
+              url=href(selected['links']['download'])
+              info['source_url']=url
+              if info['name'].lower().endswith('.csv'):
+                  data,transport=prefix(url,2*1024*1024)
+                  complete=size(selected) is not None and len(data)==size(selected) and transport['content_range'] is None
+                  info.update(transport,complete_file=complete,sample_sha256=hashlib.sha256(data).hexdigest())
+                  info.update(csv_schema(data,not complete))
               else:
-                  reader=csv.reader(io.StringIO(data.decode('utf-8-sig')))
-                  header=next(reader);assert header
-                  info['column_count']=len(header);info['headers']=header[:150]
-                  info['row_count']=sum(1 for r in reader if r)
+                  data=get(url,8*1024*1024)
+                  info.update(complete_file=True,download_sha256=hashlib.sha256(data).hexdigest(),download_bytes=len(data),schema=shape(json.loads(data.decode('utf-8-sig'))))
               report['sample']=info
               report['sample_retrieved']=True
-              report['next']='Verify per-file tracking license and coordinate units; build a deterministic parser and quality gates before any retargeting.'
+              report['next']='Verify per-file tracking license, coordinate units and full-file integrity; bounded sample is schema evidence only, not an approved motion driver.'
           except Exception as exc:
               report['sample_retrieved']=False
               report['blocker']=f'{type(exc).__name__}: {exc}'
