@@ -2,7 +2,7 @@ name: Podcast V4 whole-body motion feasibility
 on:
   push:
     branches: [experiment/podcast-musetalk-v15]
-    paths: ['podcast-v4/body_motion_candidate.py','.github/workflows/podcast-v4-body-motion.yml']
+    paths: ['podcast-v4/body_motion_candidate.py','podcast-v4/review_hands.py','.github/workflows/podcast-v4-body-motion.yml']
 permissions:
   contents: read
   actions: read
@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        host: [Alex, Emma]
+        host: [Alex]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
@@ -62,3 +62,36 @@ jobs:
           path: body-candidate/
           retention-days: 30
           if-no-files-found: ignore
+  review-emma:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49927386186
+          name: podcast-v3-native-three-camera-corrected-review-required
+          path: candidate-archive
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49969899304
+          name: podcast-v4-body-motion-Emma-internal-review
+          path: emma-existing
+      - name: Reinspect native reference and existing candidate hand visibility
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4 Pillow==11.3.0 opencv-contrib-python==4.11.0.86 mediapipe==0.10.21 jax==0.4.35 jaxlib==0.4.35
+          python podcast-v4/review_hands.py --archive candidate-archive --candidate emma-existing --out hand-review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-emma-hand-review-internal
+          path: hand-review/
+          retention-days: 30
+          if-no-files-found: error

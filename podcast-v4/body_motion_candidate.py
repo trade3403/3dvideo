@@ -107,6 +107,13 @@ def main():
     pipe.vae.to(dtype=torch.float32)
     pipe.unet.enable_forward_chunking(chunk_size=1,dim=0)
     pipe.set_progress_bar_config(disable=True)
+    from safetensors.torch import save_file
+    with torch.inference_mode():
+        tiny=torch.zeros((1,2,4,8,8),dtype=torch.float32)
+        decoded=pipe.decode_latents(tiny,2,2)
+        assert decoded.shape==(1,3,2,64,64) and torch.isfinite(decoded).all()
+    del tiny,decoded
+    print("V4_FP32_DECODE_PREFLIGHT_OK",flush=True)
     steps=12;step_times=[];t0=time.monotonic()
     def callback(p,i,t,kw):
         elapsed=time.monotonic()-t0
@@ -114,11 +121,20 @@ def main():
         print("V4_BODY_DENOISE",json.dumps(dict(host=a.host,step=i+1,steps=steps,elapsed_s=elapsed,peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)),flush=True)
         return kw
     with torch.inference_mode():
-        result=pipe(image,height=SIZE[1],width=SIZE[0],num_frames=FRAMES,num_inference_steps=steps,
+        latent=pipe(image,height=SIZE[1],width=SIZE[0],num_frames=FRAMES,num_inference_steps=steps,
             decode_chunk_size=2,fps=FPS,motion_bucket_id=100,noise_aug_strength=.025,
             min_guidance_scale=1.,max_guidance_scale=2.5,
             generator=torch.Generator(device="cpu").manual_seed(340401 if a.host=="Alex" else 340402),
-            callback_on_step_end=callback).frames[0]
+            callback_on_step_end=callback,output_type="latent").frames
+        assert latent.ndim==5 and latent.shape[:3]==(1,FRAMES,4) and torch.isfinite(latent).all()
+        latent=latent.detach().cpu().contiguous()
+        save_file({"latents":latent},str(out/"denoised-latents.safetensors"))
+        print("V4_DENOISED_LATENTS_SAVED",sha(out/"denoised-latents.safetensors"),flush=True)
+        pipe.vae.to(dtype=torch.float32)
+        video=pipe.decode_latents(latent.float(),FRAMES,2)
+        assert torch.isfinite(video).all()
+        result=pipe.video_processor.postprocess_video(video=video,output_type="pil")[0]
+        del video,latent
     assert len(result)==FRAMES and all(im.size==SIZE for im in result)
     del pipe
     frames=out/"frames";frames.mkdir()

@@ -23,5 +23,25 @@
     "rights"
   ],
   "accepted_assets": [],
-  "reuse_rule": "Only accepted clips with matching scene, wardrobe and camera; no face-only motion counted as body motion. Keep MuseTalk V1.5 for speech."
+  "reuse_rule": "Only accepted clips with matching scene, wardrobe and camera; no face-only motion counted as body motion. Keep MuseTalk V1.5 for speech.",
+  "rejected_candidates": [
+    {
+      "host": "Emma",
+      "run_id": 49969899304,
+      "artifact_id": 17080509565,
+      "sha256": "4eee30adf3f418b356b9c62c51e7ca19c007523bc2e92ea50481c539bf39106f",
+      "frames": 14,
+      "hand_detected_frames": 0,
+      "median_background_drift_px": 11.006574153900146,
+      "relative_wrist_excursion_shoulder_units": 0.19785001700876287,
+      "reason": "Hand visibility gate and locked-camera diagnostic failed; no sleeve/identity visual review."
+    }
+  ],
+  "failed_attempts": [
+    {
+      "host": "Alex",
+      "run_id": 49969899304,
+      "reason": "All 12 denoise steps finished; mixed BF16 latent / FP32 VAE decoder failed before any frames."
+    }
+  ]
 }
