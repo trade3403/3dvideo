@@ -23,17 +23,18 @@ parents=layer.joint_parent_ids.detach().cpu().tolist()
 names=list(layer.target_joint_names)
 assert len(parents)==len(names)==110
 assert all(int(p)<len(names) and int(p)>=-1 for p in parents)
-roots=[i for i,p in enumerate(parents) if int(p)<0]
-assert len(roots)==1,("expected one root",roots)
+roots=[i for i,p in enumerate(parents) if int(p)<0 or int(p)==i]
+assert len(roots)==1,("expected one root encoded as negative or self-parent",roots)
 # Validate parent graph is acyclic and every non-root reaches root.
 for start in range(len(parents)):
  seen=set(); cur=start
- while cur>=0:
+ while cur>=0 and int(parents[cur])!=cur:
   assert cur not in seen,("parent cycle",start,cur)
   seen.add(cur); cur=int(parents[cur])
   assert len(seen)<=len(parents)
+ assert cur==roots[0],("joint does not reach declared root",start,cur,roots)
 report["hierarchy"]={"joint_count":len(names),"root_indices":roots,
- "root_name":names[roots[0]],"parent_indices_valid":True,"acyclic":True}
+ "root_name":names[roots[0]],"parent_indices_valid":True,"acyclic":True,"root_encoding":"self-parent or negative sentinel"}
 # Compare bind and T-pose translations; record scale of motion without asserting arbitrary thresholds.
 bw=layer.bind_pose_world.detach().cpu().double()
 tw=layer.t_pose_world.detach().cpu().double()
