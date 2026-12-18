@@ -215,3 +215,15 @@ Scope remains synthetic geometry only. The sleeve is a geometric proxy, not a cl
 Run 50228105381 passed all Python suites, BVH generation and Blender installation, then failed the Blender surface build: the generated voxel-remeshed surface had 2 connected components. The failure is a geometry continuity invariant, not a Python or BVH import failure. Root cause: finger/metacarpal branches were not all joined into one palm volume at the selected voxel resolution.
 
 Correction committed as 2a711ce5e706e0b4559f9ae541caaa68d59977d: add a synthetic palm pad centered at the imported wrist to bridge the five metacarpal branches before voxel union. It remains explicitly synthetic geometry. Re-run CI and require one connected component, zero non-manifold edges, normalized two-bone weights and actual animated deformation on both sides before accepting E. No later stage starts until E passes.
+
+
+## V4.2.6-F synthetic diagnostic rendering: CI PASS (2026-12-18)
+
+- Run 50238045111 completed successfully on HEAD 078e2212b030beca0b3b5db9bab53c3be4dcd7a4.
+- Regression suites, BVH generation, Blender left/right surface builds, and scene verification passed.
+- Three diagnostic poses rendered for each side (six PNG images total) at 640x640.
+- Artifact 17200915246, podcast-v4-2-6-e-continuous-surface-internal, 3,173,322 bytes, uploaded.
+- Prior run 50234674276 built both surfaces successfully but rendering crashed because libEGL.so.1 was missing. Added libegl1, libgl1 and libglx-mesa0 to the Blender runner dependencies; retry passed.
+- This validates the render pipeline only. Diagnostic images have not been accepted as realistic anatomy or character assets. Synthetic geometry remains unapproved; no identity/production use.
+
+Next gate: inspect the six rendered frames and improve the synthetic proxy's anatomy/deformation before any Alex/Emma source integration. Do not use unauthorized third-party footage or treat geometry CI as visual acceptance.
