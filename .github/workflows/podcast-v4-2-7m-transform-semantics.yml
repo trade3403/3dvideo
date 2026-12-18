@@ -1,0 +1,46 @@
+name: Podcast V4.2.7-M SOMA transform semantics audit
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_transform_semantics_audit.py"
+      - ".github/workflows/podcast-v4-2-7m-transform-semantics.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transform-semantics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Classify transform outputs
+        run: python podcast-v4/soma_transform_semantics_audit.py
+      - name: Validate finite transform and joint data
+        run: |
+          python - <<'PY'
+          import json, math
+          d=json.load(open("soma-transform-semantics/transform-semantics.json"))
+          assert len(d["frames"])==3 and d["pose_tensor_index"]==12
+          for f in d["frames"]:
+            assert f["transform_count"]==78 and f["joint_count"]>0
+            assert all(math.isfinite(x) for m in f["transform_matrices"] for row in m for x in row)
+            assert all(math.isfinite(x) for p in f["joint_positions"] for x in p)
+          print({"frames":len(d["frames"]),"public_joints":len(d["public_names"]),"target_joints":len(d["target_names"])})
+          PY
+      - name: Upload semantics audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-m-transform-semantics
+          path: soma-transform-semantics/
+          if-no-files-found: warn
+          retention-days: 30
