@@ -514,8 +514,9 @@ def main():
     if not hand_item or not pose_item:
         raise RuntimeError("Pinned hand/pose tracking CSV missing")
     hand_bytes, _, _ = osf_get(href(hand_item["links"]["download"]), 20 * 1024 * 1024)
+    hand_size = len(hand_bytes)
     expected_hand_sha = validation["hand_track"]["sha256"]
-    if len(hand_bytes) != 13443012 or sha256(hand_bytes) != expected_hand_sha:
+    if hand_size != 13443012 or sha256(hand_bytes) != expected_hand_sha:
         raise RuntimeError("Hand tracking CSV size or SHA256 mismatch")
 
     pose_size = 441542164
@@ -744,7 +745,7 @@ def main():
         "per_frame_rows": len(frame_rows),
         "per_bone_step_rows": len(bone_rows),
         "hand_tracking": {
-            "bytes": len(metadata_bytes) if False else 13443012,
+            "bytes": hand_size,
             "sha256": expected_hand_sha,
             "selected_candidate_frames": len(hand_map),
         },
