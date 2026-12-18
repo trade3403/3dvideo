@@ -161,3 +161,35 @@ Artifact ZIP SHA256: 61e912d4cbda51ef338d17541d9e7f49228bc4e5ecbc8228af57ee93a3a
 This is a synthetic kinematic skeleton only. No mesh, skin weights, cloth simulation, character appearance, video, MuseTalk changes, production changes, or visual acceptance. Approved assets remain zero. Do not call this a human motion or visual realism pass.
 
 Next bounded task: add a mesh-independent 3D validation/preview layer that measures finger joint flexion, palm spread, wrist orientation and left/right anatomical consistency; then export a standard skeletal interchange format for a downstream Blender rig experiment. Do not use GESRes for production. Keep Alex/Emma identity assets and MuseTalk V1.5 untouched.
+
+
+## V4.2.6-B hand QA and BVH interchange (2026-12-18)
+
+Final CI run 50224943182 — Success. HEAD at run: 4408d3fa31fc70f83d10ba395cd1c7eaa55fd273. Artifact 17195311307 (podcast-v4-2-6-b-hand-qa-bvh-internal, 71,303 bytes; expires 2027-01-17). Downloaded and inspected the artifact ZIP.
+
+Added:
+- podcast-v4/hand_qa_bvh.py: per-frame finger flexion, palm fan, wrist basis validation, and BVH exporter.
+- podcast-v4/test_hand_qa_bvh.py: hand geometry, anatomical mirroring, BVH hierarchy/channel count and Euler tests.
+- .github/workflows/podcast-v4-hand-qa-bvh.yml: pinned CPU CI, output validation and artifact upload.
+- Updated synthetic_rig.py: anatomically mirrored local palm geometry and increased independent phalanx curl.
+
+CI repair history:
+- Initial run 50224620773 failed: hand QA unpacked the finger-flex vector instead of the 21-point hand coordinate array; the left/right local palm geometry also was not mirrored.
+- Follow-up diagnostic run 50224725336 exposed the scalar-vector error. Corrected the tuple unpacking and mirrored the local hand X coordinate.
+- Final tuning increased phalanx joint flexion and changed palm spread to the complementary palm fan angle. The final HEAD run 50224943182 passed all tests, generation and artifact verification.
+
+Final measured results (both sides, 91 frames at 30 FPS):
+- Finger flexion range: 0–17.188733853925527 degrees.
+- Maximum frame-to-frame flexion change: 0.5998781604553471 degrees.
+- Palm fan angle: 9.0193224313816 degrees.
+- Wrist basis orthogonality error: 3.33e-16; determinant error: 4.44e-16.
+- BVH: 91 frames, 0.033333333-second frame time, 72 channels per frame.
+- Fixed arm/hand bone lengths, rest-to-rest, anatomical left/right mirror, finite values and BVH parsing checks all pass.
+
+Artifact ZIP SHA256: e235fe821e3a3d4e20d54b5de493fdbd6cabdb5b29984bade9a86f4013b851c0.
+- Left BVH SHA256: c793d06a08ff1ae93e0481808530106ea11a721983ef75529a8d1d50d59b67b8.
+- Right BVH SHA256: 668a50501c6c3c72388870b9838bc555dacba34cb14fb3796cc054b4508ba5b3.
+
+The BVH files are standard hierarchical motion interchange files with the project coordinate convention documented as right-handed metres, Y-up, Z-forward. The CI validates hierarchy, channels and finite frame data; a real Blender import/visual inspection has not yet been performed. These remain synthetic motion files, not a skinned human character. No human mesh, cloth, face, production asset or visual approval exists. Approved assets remain zero. MuseTalk V1.5 and production files remain untouched.
+
+Next: V4.2.6-C procedural tube mesh, two-joint linear-blend skinning, normalized influence weights and deterministic deformed-mesh checks. Continue with synthetic geometry only; no Alex/Emma identity assets or source videos.
