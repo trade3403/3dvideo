@@ -1,0 +1,55 @@
+name: Podcast V4.2.8-R continuous SOMA motion preview
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_continuous_motion_export.py"
+      - "podcast-v4/soma_continuous_motion_blender.py"
+      - ".github/workflows/podcast-v4-2-8r-continuous-motion.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  continuous-motion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Export 21 continuous motion samples
+        run: python podcast-v4/soma_continuous_motion_export.py
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+      - name: Build Blender mesh-cache preview
+        run: blender --background --factory-startup --python-exit-code 1 --python podcast-v4/soma_continuous_motion_blender.py
+      - name: Validate temporal sequence and artifact
+        run: |
+          python - <<'PY'
+          import json, math, os
+          d=json.load(open("soma-continuous-motion/continuous-motion-data.json"))
+          assert len(d["frames"])==21
+          assert d["vertices_count"]==18056
+          angles=[f["angle"] for f in d["frames"]]
+          assert all(angles[i] < angles[i+1] for i in range(20))
+          assert all(math.isfinite(x) for f in d["frames"] for v in f["vertices"] for x in v)
+          r=json.load(open("soma-continuous-motion/continuous-motion-report.json"))
+          assert r["frames"]==21 and r["representation"].startswith("SOMA per-frame")
+          print({"frames":len(angles),"fps":d["fps"],"vertices":d["vertices_count"]})
+          PY
+      - name: Upload continuous motion evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-8-r-continuous-motion
+          path: soma-continuous-motion/
+          if-no-files-found: warn
+          retention-days: 30
