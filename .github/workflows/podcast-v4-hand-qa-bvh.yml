@@ -1,0 +1,81 @@
+name: Podcast V4.2.6-B hand QA and BVH export
+
+on:
+  push:
+    branches:
+      - experiment/podcast-musetalk-v15
+    paths:
+      - podcast-v4/hand_qa_bvh.py
+      - podcast-v4/test_hand_qa_bvh.py
+      - podcast-v4/synthetic_rig.py
+      - .github/workflows/podcast-v4-hand-qa-bvh.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: podcast-v4-hand-qa-bvh
+  cancel-in-progress: false
+
+jobs:
+  hand-qa-bvh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pinned dependency
+        run: python -m pip install --disable-pip-version-check numpy==1.26.4
+
+      - name: Compile and test hand metrics and BVH exporter
+        run: |
+          set -euo pipefail
+          python -m py_compile podcast-v4/synthetic_rig.py podcast-v4/hand_qa_bvh.py podcast-v4/test_hand_qa_bvh.py
+          python -m unittest discover -s podcast-v4 -p 'test_hand_qa_bvh.py' -v
+          python -m unittest discover -s podcast-v4 -p 'test_synthetic_rig.py' -v
+
+      - name: Generate hand QA and BVH skeletal interchange
+        run: |
+          set -euo pipefail
+          python -u podcast-v4/hand_qa_bvh.py --out hand-qa-bvh
+
+      - name: Verify BVH hierarchy, channels, metrics and hashes
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("hand-qa-bvh")
+          report = json.loads((root / "report.json").read_text())
+          assert report["stage"] == "V4.2.6-B-hand-qa-bvh"
+          assert report["approved_assets"] == 0
+          assert report["visual_acceptance"] is False
+          assert len(report["reports"]) == 2
+          for item in report["reports"]:
+              side = item["side"]
+              bvh = root / f"synthetic-{side}-arm-hand.bvh"
+              data = bvh.read_text().splitlines()
+              assert f"Frames: 91" in data
+              assert sum(int(x.split()[1]) for x in data if x.strip().startswith("CHANNELS ")) == 72
+              assert item["finger_flexion_motion_detected"]
+              assert item["palm_spread_in_range"]
+              assert item["wrist_orientation_is_orthonormal"]
+              assert hashlib.sha256(bvh.read_bytes()).hexdigest() == item["bvh_sha256"]
+              qa = json.loads((root / f"synthetic-{side}-hand-qa.json").read_text())
+              assert len(qa) == 91
+          print("V4_2_6_B_HAND_QA_BVH_VERIFICATION_OK")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-6-b-hand-qa-bvh-internal
+          path: hand-qa-bvh/
+          retention-days: 30
+          if-no-files-found: error
