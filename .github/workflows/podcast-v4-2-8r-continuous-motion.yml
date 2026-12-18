@@ -28,7 +28,7 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender
+          sudo apt-get install -y --no-install-recommends blender libegl1 libgl1
       - name: Build Blender mesh-cache preview
         run: blender --background --factory-startup --python-exit-code 1 --python podcast-v4/soma_continuous_motion_blender.py
       - name: Validate temporal sequence and artifact
