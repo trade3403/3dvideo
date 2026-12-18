@@ -105,6 +105,8 @@ def build_frame(t, side):
     hand_rot = shoulder_rot @ elbow_rot_local @ wrist_rot_local
     finger_flex = np.array([.20, .28, .24, .30, .26]) * phase
     hand_local = finger_local_positions(finger_flex)
+    # Anatomical left/right palms are mirrored in local hand space as well as world space.
+    hand_local[:, 0] *= mirror
     hand_world = (hand_rot @ hand_local.T).T + wrist
 
     joints = {
