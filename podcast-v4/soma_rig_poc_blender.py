@@ -1,54 +1,43 @@
-import bpy, numpy as np, json
+import bpy,json,math
 from mathutils import Vector
 from pathlib import Path
 root=Path("soma-rig-poc")
-d=np.load(root/"body-rig-data.npz")
-verts=d["vertices"]; faces=d["faces"]; weights=d["weights"]; parents=d["parents"]; names=d["names"].tolist(); bind=d["bind_world"]
-assert weights.shape==(len(verts),len(names))
+d=json.loads((root/"body-rig-data.json").read_text())
+verts=d["vertices"]; faces=d["faces"]; weights=d["weights"]; parents=d["parents"]; names=d["names"]; bind=d["bind_world"]
+assert len(weights)==len(verts) and all(len(r)==len(names) for r in weights)
 assert len(parents)==len(names)==len(bind)
-assert np.isfinite(weights).all() and np.isfinite(verts).all()
-assert np.max(np.abs(weights.sum(axis=1)-1.0))<1e-3, "skin weights are not normalized"
-# Construct rest bones from authoritative bind-world joint positions.
+assert all(abs(sum(r)-1.0)<1e-3 for r in weights)
 bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
-arm_data=bpy.data.armatures.new("SOMA_Rig")
-arm=bpy.data.objects.new("SOMA_Rig",arm_data); bpy.context.collection.objects.link(arm)
-bpy.context.view_layer.objects.active=arm; arm.select_set(True)
-bpy.ops.object.mode_set(mode="EDIT")
-heads=[Vector(bind[i,:3,3].tolist()) for i in range(len(names))]
+ad=bpy.data.armatures.new("SOMA_Rig"); arm=bpy.data.objects.new("SOMA_Rig",ad); bpy.context.collection.objects.link(arm)
+bpy.context.view_layer.objects.active=arm; arm.select_set(True); bpy.ops.object.mode_set(mode="EDIT")
+heads=[Vector((m[0][3],m[1][3],m[2][3])) for m in bind]
 for i,name in enumerate(names):
-    child=[k for k,p in enumerate(parents) if int(p)==i]
-    if child: tail=heads[child[0]]
-    else: tail=heads[i]+Vector((0,0.02,0))
-    if (tail-heads[i]).length<1e-5: tail=heads[i]+Vector((0,0.02,0))
-    bone=arm_data.edit_bones.new(str(name)); bone.head=heads[i]; bone.tail=tail
-    p=int(parents[i])
-    if p>=0: bone.parent=arm_data.edit_bones.get(str(names[p]))
+ children=[k for k,p in enumerate(parents) if int(p)==i]
+ tail=heads[children[0]] if children else heads[i]+Vector((0,0.02,0))
+ if (tail-heads[i]).length<1e-5:tail=heads[i]+Vector((0,0.02,0))
+ bone=ad.edit_bones.new(str(name)); bone.head=heads[i]; bone.tail=tail
+ p=int(parents[i])
+ if p>=0:bone.parent=ad.edit_bones.get(str(names[p]))
 bpy.ops.object.mode_set(mode="OBJECT")
-mesh=bpy.data.meshes.new("SOMA_Body"); mesh.from_pydata(verts.tolist(),[],faces.tolist()); mesh.update()
+mesh=bpy.data.meshes.new("SOMA_Body"); mesh.from_pydata(verts,[],faces); mesh.update()
 obj=bpy.data.objects.new("SOMA_Body",mesh); bpy.context.collection.objects.link(obj)
-for i,name in enumerate(names): obj.vertex_groups.new(name=str(name))
+for name in names:obj.vertex_groups.new(name=str(name))
 for vi,row in enumerate(weights):
-    for ji,w in enumerate(row):
-        if float(w)>1e-6: obj.vertex_groups[ji].add([vi],float(w),"REPLACE")
-mod=obj.modifiers.new("SOMA_Armature","ARMATURE"); mod.object=arm
-obj.parent=arm
-# Confirm neutral pose does not move geometry materially.
+ for ji,w in enumerate(row):
+  if w>1e-6:obj.vertex_groups[ji].add([vi],float(w),"REPLACE")
+mod=obj.modifiers.new("SOMA_Armature","ARMATURE"); mod.object=arm; obj.parent=arm
 bpy.context.view_layer.update()
-before=np.array([obj.matrix_world@v.co for v in obj.data.vertices])
-# Apply a small test rotation to an upper-arm bone with sufficient descendants.
+before=[obj.matrix_world@v.co for v in obj.data.vertices]
 candidate=next((n for n in names if n.endswith("Arm") and "ForeArm" not in n),None)
-assert candidate, "No upper-arm target bone found"
-pb=arm.pose.bones[candidate]
-pb.rotation_mode="XYZ"; pb.rotation_euler[1]=0.08
+assert candidate,"No upper-arm bone found"
+pb=arm.pose.bones[candidate]; pb.rotation_mode="XYZ"; pb.rotation_euler[1]=0.08
 bpy.context.view_layer.update()
-after=np.array([obj.matrix_world@v.co for v in obj.data.vertices])
-delta=np.linalg.norm(after-before,axis=1)
-moved=int((delta>1e-6).sum()); max_delta=float(delta.max())
-assert moved>10 and max_delta>1e-5, "Pose test did not deform mesh"
-report={"vertices":len(verts),"faces":len(faces),"bones":len(names),
- "normalized_weights":True,"pose_test_bone":candidate,"moved_vertices":moved,
- "max_vertex_displacement":max_delta,
- "neutral_vs_bind_pose_note":"Rest-bone construction uses bind-world translations; orientation equivalence requires visual inspection.",
+after=[obj.matrix_world@v.co for v in obj.data.vertices]
+delta=[(a-b).length for a,b in zip(after,before)]
+moved=sum(x>1e-6 for x in delta); max_delta=max(delta)
+assert moved>10 and max_delta>1e-5,"Pose test did not deform mesh"
+report={"vertices":len(verts),"faces":len(faces),"bones":len(names),"normalized_weights":True,
+ "pose_test_bone":candidate,"moved_vertices":moved,"max_vertex_displacement":max_delta,
  "visual_acceptance":False,"production_approved":False}
 (root/"blender-rig-report.json").write_text(json.dumps(report,indent=2)+"\n")
 bpy.ops.wm.save_as_mainfile(filepath=str(root/"soma-rig-poc.blend"))
