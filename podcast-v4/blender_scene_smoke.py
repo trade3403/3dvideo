@@ -115,6 +115,18 @@ def main():
     mid = world_vertices(mesh, depsgraph)
     movement = max((a - b).length for a, b in zip(rest_a, mid))
     if rest_error > 1e-3:
+        print("BLENDER_BIND_DEBUG", json.dumps({
+            "mesh_matrix_world": [list(row) for row in mesh.matrix_world],
+            "armature_matrix_world": [list(row) for row in armature.matrix_world],
+            "mesh_vertex0_local": list(mesh.data.vertices[0].co),
+            "mesh_vertex0_world": list(rest_a[0]),
+            "evaluated_vertex0_world": list(rest_b[0]),
+            "armature_root_head_local": list(armature.data.bones["Shoulder"].head_local),
+            "armature_root_tail_local": list(armature.data.bones["Shoulder"].tail_local),
+            "pose_root_head": list(armature.pose.bones["Shoulder"].head),
+            "pose_root_tail": list(armature.pose.bones["Shoulder"].tail),
+            "armature_bones": len(armature.data.bones),
+        }), flush=True)
         raise RuntimeError(f"Bind-pose mismatch after Blender import: {rest_error}")
     if movement < 1e-3:
         raise RuntimeError(f"Imported animation did not deform mesh: {movement}")
