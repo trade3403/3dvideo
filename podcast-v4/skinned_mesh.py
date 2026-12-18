@@ -65,7 +65,10 @@ def build_mesh(side):
                 faces.append([a, b, c, d])
         bone_ranges.append({"start": start, "end": end, "first_vertex": first,
                             "vertex_count": RINGS * SIDES, "length_m": length})
-    return (np.asarray(vertices, dtype=np.float64),
+    # Mesh coordinates are armature-root local, not absolute world coordinates.
+    # BVH root translation supplies the shoulder's world-space placement.
+    vertices = np.asarray(vertices, dtype=np.float64) - points["Shoulder"]
+    return (vertices,
             np.asarray(weights, dtype=np.float64),
             influences, faces, bone_ranges)
 
@@ -73,6 +76,9 @@ def build_mesh(side):
 def skin_mesh(rest_vertices, weights, influences, t, side):
     current_points, current_orientations, _ = frame_pose(t, side)
     bind_points, bind_orientations, _ = frame_pose(0.0, side)
+    root_origin = bind_points["Shoulder"].copy()
+    current_points = {name: value - root_origin for name, value in current_points.items()}
+    bind_points = {name: value - root_origin for name, value in bind_points.items()}
     cache = {}
     for name in set(x for pair in influences for x in pair):
         rb = bind_orientations[name]
