@@ -121,6 +121,9 @@ def build_continuous_surface(armature):
     for bone in bones:
         if not bone.children:
             append_uv_sphere(verts, faces, bone.tail_local, max(0.007, radius_for(bone.name)))
+    # Palm pad bridges the five metacarpal branches into one continuous hand volume.
+    # It is a synthetic geometry proxy, not anatomical or human-derived geometry.
+    append_uv_sphere(verts, faces, armature.data.bones["Wrist"].head_local, 0.058, segments=20, rings=12)
     # Distinct upper-arm cloth proxy overlaps the arm tube and both joint caps.
     append_tube(
         verts, faces,
