@@ -28,7 +28,7 @@ def main():
                      "visual_acceptance":False,"production_asset_approved":False}}
     body=SOMALayer(identity_model_type="soma",device="cpu",mode="torch")
     out=body(torch.zeros((1,77,3)),torch.zeros((1,body.num_shape_components)))
-    report["checks"]["body"]=validate("body",out,78)
+    report["checks"]["body"]=validate("body",out,77)
     report["checks"]["body"]["shape_components"]=int(body.num_shape_components)
     for side in ("left","right"):
         hand=SOMAHandLayer(hand_type=side,identity_model_type="soma",device="cpu",mode="torch",lod="mid")
