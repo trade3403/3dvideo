@@ -59,3 +59,59 @@ Alex finished all 12 denoise steps (933.72s), but BF16 latent passed to FP32 VAE
 
 ## V4 route change after completed CI 50023806937
 Alex BF16/FP32 fix succeeded: 2s 576x320, 485.55s, 14 poses/3 hand detections, median background drift 39.51px, rejected. Emma multiscale review confirmed 0/14 hand detections despite one on native reference; rejected. No accepted assets. User authorized articulated pose control. Begin a bounded native 1080p two-second 25fps source-visible 2D rig experiment: MediaPipe pose/21 hand landmark matching, independent elbow/wrist/finger joint commands, thin-plate inverse warp inside foreground and explicit zero changes outside ROI/mask, exact rest endpoints. Only existing visible source anatomy; reject occluded or unreliable controls, no fabricated fingers or true 3D cloth. Independent re-detection at actual output samples and per-frame skeleton track. This tests a constrained rig, not neural pose-conditioned photorealistic generation; future stable full-upper-body references and genuine cloth/gesture motion still required. No speech change, no 60s render, no LAN deployment, production untouched.
+
+
+## V4.2.5 full-frame gesture continuity audit (2026-12-18)
+
+Canonical final CI: run 50219119409 — Success. Final audit artifact: 17191877989 (podcast-v4-gesture-audit-internal, 30-day retention). Code/test commit at audit time: a58e1ccc710d84588ac274184234631407999735. Earlier V4.2.5 runs: 50218623750 (initial diagnostic, superseded after RH/LH parser correction) and 50219105523 (corrected audit, Success). Run 50219119409 includes the RH/LH regression test and is canonical.
+
+### Audit coverage and integrity
+- All 10 V4.2.4 candidate segments audited: 392 frames total.
+- 2,352 projected per-frame records (10 segments × 2 hosts × 3 aspect assumptions).
+- 45,840 per-bone direction-step records.
+- Hand CSV: 13,443,012 bytes; SHA256 bc6a6efa74492661d8c0995fd16fe0abd52d5e2a00f4a2895ce2fa1ee07ceffe.
+- Pose CSV: 441,542,164 bytes; complete 14-chunk byte coverage; SHA256 58ee21f3c68a18efcb809f2a2cce60377f3928c9047b123ccd218590dd4c42d2.
+- Metadata CSV: 2,373 rows; SHA256 d78eac67bcb48eb36733117de56b79247d2092356cfec1369e8c6e4ad3879919.
+- Fixed target arm/hand bone lengths remained invariant; worst errors were 2.2737367544323206e-13 px (arm) and 1.5631940186722204e-13 px (hand).
+- Engineering audit execution passed. Motion-quality gate and visual-acceptance gate did not pass.
+
+### Motion anomalies
+Four of ten candidates retain at least one finger direction step of 90 degrees or greater after the conservative isolated-reversal diagnostic:
+- 1798/1800: pinky PIP-DIP, 178.39 degrees, frames 21→22.
+- 1542/1544: index DIP-tip, 164.90 degrees raw and 148.73 degrees after diagnostic repair, around frames 17→18.
+- 1803/1805 (frames 15–46): pinky DIP-tip raw 104.32 degrees; repaired maximum remains 100.82 degrees on another finger bone.
+- 1804/1806: wrist-thumb CMC, 93.84 degrees, frames 6→7.
+
+Two further candidates have extreme projected wrist steps:
+- 2063/2065: 1.692 shoulder widths at frame 2; total excursion 2.571 shoulder widths.
+- 2089/2091: 0.931 shoulder widths at frame 4; total excursion 1.185 shoulder widths.
+
+Isolated reversal repair is diagnostic only. It does not make a candidate approved or visually acceptable.
+
+### Coordinate, timing and handedness findings
+- The source notebooks serialize MediaPipe NormalizedLandmark values. X/Y are image-normalized coordinates; Z is relative depth, not metric world-space depth. This is not calibrated metric 3D reconstruction.
+- The pose notebook falls back to 30 FPS if capture FPS is unavailable; the hand notebook reads capture FPS. Actual per-source FPS is not persisted in the metadata used by this audit.
+- Source width/height and source aspect ratio are not present in the metadata. Actual FPS and aspect ratio remain unverified.
+- The candidate side inferred from body pose landmarks disagrees with the dataset handedness annotation in 7 single-hand cases; 1 matches; 2 are marked both. Left/right mapping remains unresolved. Do not automatically invert sides.
+- No horizontal flip call was found in the inspected notebooks; this alone does not establish anatomical left/right.
+
+### Rights and asset gate
+- Exact lowercase license.txt SHA256: 5eabacb13f2cfe2bec7f9364ee7926168945436eccd6162db61430a005fd95ad; it explicitly licenses the dataset under CC BY-NC-SA 4.0. This is non-commercial and ShareAlike, not commercial clearance.
+- Exact uppercase LICENSE.txt SHA256: 4e37a33096d8323db951b7c687676969958ce3883fa085614a94fc8dafdbaf09; Apache-2.0 applies to code and does not replace the dataset license.
+- Three candidate annotations map to source video ID 2Clinician_id3_vid1, which the video licensing document lists as not licensed for redistribution. The remaining seven candidate video IDs are not independently cleared by the licensing evidence; treat them as unresolved.
+- No GESRes source video was downloaded. No tracking candidate was approved for production or commercial asset use.
+
+### Outputs and hashes
+Final artifact ZIP SHA256: d8659e69024b5fa6f544c0e4e9726cabac657f48c7b33cc3abf56a80b12fbfb4.
+- report.json: 0373fdf02746c13682bd982e6b4c049aa4ce97529a0f32b91831cb315deb7de9
+- candidate_summary.csv: fae74ce95f707646f85d8222245a0aadad6b19d46715dde9264d662102f9145f
+- frame_audit.csv: fdb5adf130c5eb062a87582a317f2833d50191a9dd6ab0509cf831fce9572ca1
+- bone_step_audit.csv: 954eb0f3b7a456e3e5739d938d333a4b8cab00939f83ef24837cd9363d2b7638
+- coordinate_audit.json: 23f43b8f665d3b95fcc8f6dda66efb00e85f39aa935b86f287857f8606ae448d
+- license_audit.json: 0ec1dca404528f3fd36be798665dc611d2736e98d3e85737e8a2ad09c03c8b4c
+- README.txt: bdbb5e96b34532bed8b84cbb72a23f729f145e4f87653055e35a7a6041ade2e9
+
+### Stage decision
+V4.2.5 engineering audit is complete, but no motion driver or human asset is approved. No human video or skeleton video was rendered; no LAN deployment; no MuseTalk V1.5 changes; no production changes. podcast-v4/body-asset-library.json still has zero accepted assets. The archived V3 Alex/Emma stills remain review-required; identity, half-body, studio-continuity and rights flags are not approved.
+
+Do not proceed to a human render using these GESRes segments. Next is a bounded V4.2.6 feasibility gate: resolve source handedness and video timing/aspect where permitted, identify a rights-cleared motion source with calibrated 3D or a suitable owned synthetic/mocap driver, and evaluate a controllable pose-conditioned renderer against rights-cleared full-upper-body Alex/Emma references. Preserve MuseTalk V1.5 and all production paths.
