@@ -73,7 +73,7 @@ def finger_local_positions(flex):
             seg_length = HAND_LENGTHS[idx - 1]
             # Each successive phalanx curls smoothly around the palm's local X axis.
             base_angle = (-.12 + .06 * finger) if finger else -.22
-            curl = float(flex[finger]) * (0.42 + 0.22 * joint)
+            curl = float(flex[finger]) * (0.35 + 1.0 * joint)
             angle = base_angle - curl
             direction = axis_angle([1., 0., 0.], angle) @ np.array([0., .0, -1.])
             if finger == 0:  # Thumb abducts away from the palm.
