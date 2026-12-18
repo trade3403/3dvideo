@@ -261,3 +261,11 @@ Next action: implement a minimal offline POC with one licensed clothed character
 - V4.2.7-A CI run 50245276972 is queued; wait for this run before deciding pass/fail. No redundant run was started.
 - SOMA-X 0.3.6 is the latest PyPI release checked on 2026-12-18; its native package/assets are Apache-2.0. Optional third-party model files keep separate licenses.
 - No production files or MuseTalk V1.5 were changed. No Alex/Emma assets or videos generated.
+
+
+### V4.2.7-A CI failure and retry (2026-12-18)
+
+- Initial run 50245276972 failed at actions/setup-python@v5 after Python 3.11.18 was installed: pip cache lookup could not find requirements.txt or pyproject.toml. No SOMA-X install or model inference occurred; this was workflow configuration only.
+- Removed the pip cache option from setup-python because this repository has no dependency manifest at the root.
+- Fix commit: be8ec77fcccf979d9a30f07f59a0e59ae49e913f.
+- Retry run 50248876280 is queued on the corrected HEAD. Do not start another run; inspect this run and repair any subsequent package/API/runtime errors based on its logs.
