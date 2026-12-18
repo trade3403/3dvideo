@@ -91,13 +91,13 @@ def build_frame(t, side):
     # Small shoulder lift and forward swing, then return exactly to rest.
     shoulder_rot = axis_angle([0., 0., 1.], mirror * math.radians(9.0) * phase)
     shoulder_rot = shoulder_rot @ axis_angle([1., 0., 0.], math.radians(8.0) * phase)
-    upper_local = np.array([mirror * .035, -.31, 0.])
+    upper_local = np.array([0., -.31, 0.])
     upper = shoulder_rot @ upper_local
     elbow = shoulder + upper
 
     elbow_flex = math.radians(18.0 + 42.0 * phase)
     elbow_rot_local = axis_angle([1., 0., 0.], elbow_flex)
-    forearm_local = np.array([mirror * .025, -.27, 0.])
+    forearm_local = np.array([0., -.27, 0.])
     forearm = shoulder_rot @ elbow_rot_local @ forearm_local
     wrist = elbow + forearm
 
