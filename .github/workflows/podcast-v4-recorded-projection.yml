@@ -1,0 +1,410 @@
+name: Podcast V4.2.4 recorded gesture projection research
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v4-recorded-projection.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-recorded-projection
+  cancel-in-progress: false
+jobs:
+  retarget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50068637522
+          name: podcast-v4-gesture-validation-internal
+          path: validated
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50053727502
+          name: podcast-v4-motion-intake-calibration-internal
+          path: controls
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50205815213
+          name: podcast-v4-gesture-retarget-internal
+          path: screened
+      - name: Check pinned source and project recorded arm and finger directions
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4
+          python -u - <<'PY'
+          import csv,hashlib,io,json,math,re,tempfile,time
+          from collections import Counter,defaultdict
+          from decimal import Decimal,InvalidOperation
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          import numpy as np
+          out=Path('recorded-projection');out.mkdir(exist_ok=False)
+          previous=json.loads(Path('validated/report.json').read_text())
+          assert previous['hand_track']['valid_rows']==10981
+          assert previous['approved_assets']==0 and not previous['tracking_file_license_verified']
+          report={'stage':'V4.2.4','source_run':50068637522,'source_artifact':17123481832,'target_calibration_run':50053727502,'approved_assets':0,'approved_recorded_drivers':0,'metric_3d_reconstruction':False,'real_video_downloaded':False,'new_video_rendered':False,'lan_deployed':False,'musetalk_changed':False}
+          screened=json.loads(Path('screened/report.json').read_text())
+          assert screened['engineering_pass'] and screened['continuous_candidate_count']==10
+          assert not screened['tracking_file_license_verified'] and screened['approved_assets']==0
+          report['screening_run']=50205815213
+          report['screening_artifact']=17185004503
+          wanted={}
+          for c in screened['continuous_candidates']:
+              for frame in range(c['first_frame'],c['last_frame']+1):
+                  k=(c['video_index'],c['annotation_number'],frame)
+                  assert k not in wanted
+                  wanted[k]=c['side']
+          # Record bounded source-license passages for manual scope review. No automatic grant.
+          evidence=[]
+          for name,doc in previous.get('licensing_documents',{}).items():
+              body=doc.get('text_excerpt','')
+              lines=body.splitlines()
+              hits=[i for i,line in enumerate(lines) if re.search(r'creative commons|cc.by|tracking data|non.commercial|annotation data',line,re.I)]
+              excerpts=[]
+              for i in hits[:6]:
+                  excerpt=' '.join(lines[max(0,i-1):i+2])[:400]
+                  if excerpt not in excerpts:excerpts.append(excerpt)
+              evidence.append({'document':name,'sha256':doc.get('sha256'),'excerpts':excerpts})
+          report['license_evidence']=evidence
+          report['tracking_file_license_verified']=False
+          report['coordinate_policy']='Image-normalized x/y and relative depth are not metric world coordinates. No source aspect ratio, fps, or hand side is assumed verified.'
+          report['paper']='https://doi.org/10.1038/s41597-025-06020-6'
+          def href(v):
+              return v.get('href') if isinstance(v,dict) else v if isinstance(v,str) else None
+          def get(url,limit,partial=False):
+              p=urlsplit(url)
+              if p.scheme!='https' or p.hostname not in ('api.osf.io','osf.io','files.osf.io','waterbutler.osf.io'):raise ValueError('Unexpected OSF URL')
+              headers={'User-Agent':'3dvideo-retarget-research/1.0','Accept-Encoding':'identity'}
+              if partial:headers['Range']=f'bytes=0-{limit-1}'
+              with urlopen(Request(url,headers=headers),timeout=45) as r:
+                  data=r.read(limit+1)
+                  if len(data)>limit:raise ValueError('Response exceeds limit')
+                  return data,r.status,r.headers.get('Content-Range')
+          def pages(url):
+              for _ in range(5):
+                  if not url:return
+                  obj=json.loads(get(url,2*1024*1024)[0])
+                  yield from obj['data']
+                  url=href(obj.get('links',{}).get('next'))
+          roots=list(pages('https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'))
+          # The prior license collector lowercased names, conflating two separate files.
+          # Record each exact file separately, without treating either as an automatic grant.
+          licenses=[]
+          for name in ('license.txt','LICENSE.txt'):
+              item=next(x for x in roots if x['attributes'].get('name')==name)
+              payload,_,_=get(href(item['links']['download']),20000)
+              assert len(payload)==int(item['attributes']['size'])
+              body=payload.decode('utf-8','replace')
+              licenses.append({'name':name,'id':item['id'],'sha256':hashlib.sha256(payload).hexdigest(),'size':len(payload),'first_3000_characters':body[:3000]})
+          report['exact_case_license_documents']=licenses
+          metadata=next(x for x in roots if x['attributes'].get('name')=='GESRes_dataset.csv')
+          payload,_,_=get(href(metadata['links']['download']),2*1024*1024)
+          assert len(payload)==int(metadata['attributes']['size'])
+          meta_reader=csv.DictReader(io.StringIO(payload.decode('utf-8-sig')))
+          report['annotation_metadata']={'sha256':hashlib.sha256(payload).hexdigest(),'columns':meta_reader.fieldnames,'rows':sum(1 for _ in meta_reader)}
+          del payload
+          folder=next(x for x in roots if x['attributes'].get('name')=='04Tracking_data')
+          items={x['attributes']['name']:x for x in pages(href(folder['relationships']['files']['links']['related']))}
+          hand_item=items['hand_detection_results.csv'];pose_item=items['pose_detection_results_v2.csv']
+          assert hand_item['id']=='676a7cba689a8ff243c552eb' and pose_item['id']=='68b823998b0cd0fa69f25c01'
+          data,_,_=get(href(hand_item['links']['download']),20*1024*1024)
+          assert len(data)==13443012 and hashlib.sha256(data).hexdigest()==previous['hand_track']['sha256']
+          key_fields=('video_index','annotation_number','frame_index')
+          def integer_id(raw):
+              try:
+                  value=Decimal(str(raw).strip())
+              except (InvalidOperation,ValueError,TypeError) as exc:
+                  raise ValueError('Invalid numeric identifier') from exc
+              if not value.is_finite() or value!=value.to_integral_value() or not 0<=value<=10**12:
+                  raise ValueError('Nonintegral, nonfinite or out-of-range identifier')
+              return int(value)
+          def key(row):
+              return tuple(integer_id(row[k]) for k in key_fields)
+          assert key(dict(video_index='12.0',annotation_number='13.0',frame_index='0.0'))==(12,13,0)
+          assert key(dict(video_index=' 12 ',annotation_number='1.3e1',frame_index='0'))==(12,13,0)
+          for invalid in ('',None,'nan','inf','1.2','-1'):
+              try:integer_id(invalid)
+              except ValueError:pass
+              else:raise AssertionError('Invalid identifier accepted')
+          report['identifier_parser_self_test']='passed'
+          report['previous_run_with_zero_parsed_pose_rows']=50201456968
+          def points(row,n):
+              a=np.array([[float(row[f'point_{i}_{j}']) for j in 'xyz'] for i in range(n)],dtype=float)
+              if not np.isfinite(a).all():raise ValueError('Nonfinite landmarks')
+              return a
+          hand={}
+          for row in csv.DictReader(io.StringIO(data.decode('utf-8-sig'))):
+              k=key(row);assert k not in hand;hand[k]=points(row,21)
+          assert len(hand)==10981
+          del data
+          def runs(keys):
+              groups=defaultdict(list)
+              for v,a,f in keys:groups[(v,a)].append(f)
+              result=[]
+              for group,frames in groups.items():
+                  seq=sorted(set(frames));start=last=seq[0]
+                  for f in seq[1:]:
+                      if f!=last+1:result.append((group,start,last));start=f
+                      last=f
+                  result.append((group,start,last))
+              return sorted(result,key=lambda r:(-(r[2]-r[1]+1),r[0],r[1]))
+          def run_stats(keys):
+              r=runs(keys)
+              lengths=[b-a+1 for _,a,b in r]
+              return {'continuous_runs':len(r),'longest_frames':max(lengths,default=0),'runs_ge_25_frames':sum(n>=25 for n in lengths),'runs_ge_50_frames':sum(n>=50 for n in lengths)}
+          assert [b-a+1 for _,a,b in runs([(1,2,0),(1,2,1),(1,2,3),(2,2,0)])]==[2,1,1]
+          report['hand_continuity']=run_stats(hand)
+          # Scan the complete published pose CSV, using bounded range requests.
+          # The earlier 64 MiB prefix only covered 995 of 10,981 hand-frame keys.
+          # Raw external coordinates remain in runner-local temporary storage.
+          expected_size=441542164
+          assert int(pose_item['attributes']['size'])==expected_size
+          url=href(pose_item['links']['download'])
+          purl=urlsplit(url)
+          assert purl.scheme=='https' and purl.hostname in ('api.osf.io','osf.io','files.osf.io','waterbutler.osf.io')
+          chunk_size=32*1024*1024
+          digest=hashlib.sha256()
+          pose_file=tempfile.TemporaryFile(mode='w+b')
+          chunk_count=0
+          for start in range(0,expected_size,chunk_size):
+              end=min(expected_size,start+chunk_size)-1
+              expected_range=f'bytes {start}-{end}/{expected_size}'
+              for attempt in range(3):
+                  try:
+                      headers={'User-Agent':'3dvideo-retarget-research/1.0','Accept-Encoding':'identity','Range':f'bytes={start}-{end}'}
+                      with urlopen(Request(url,headers=headers),timeout=60) as response:
+                          if response.status!=206 or response.headers.get('Content-Range')!=expected_range:
+                              raise ValueError('Unexpected source range response')
+                          chunk=response.read(end-start+2)
+                      if len(chunk)!=end-start+1:raise OSError('Incomplete source range')
+                      break
+                  except (OSError,TimeoutError):
+                      if attempt==2:raise
+                      time.sleep(2**attempt)
+              pose_file.write(chunk);digest.update(chunk);chunk_count+=1
+              print('V4_POSE_RANGE',end+1,expected_size,flush=True)
+          assert pose_file.tell()==expected_size
+          assert digest.hexdigest()==screened['pose_transport']['sha256'],'Pinned pose CSV changed'
+          pose_file.seek(0)
+          report['pose_transport']={'bytes':expected_size,'range_chunks':chunk_count,'sha256':digest.hexdigest(),'full_file_byte_coverage':True,'previous_partial_scan_run':50204350407}
+          del chunk
+          body_rows=0;malformed=0;duplicate=0;joined={};all_joined=set();ambiguous=set()
+          parsed_keys=0;invalid_keys=0;key_errors=Counter();match_errors=Counter();key_examples=[];rejection_counts=Counter();selected_pose={}
+          pose_stream=io.TextIOWrapper(pose_file,encoding='utf-8-sig',newline='')
+          reader=csv.DictReader(pose_stream)
+          assert reader.fieldnames==previous['pose_track_sample']['headers'],'Pose CSV header changed'
+          for row in reader:
+              body_rows+=1
+              try:
+                  k=key(row)
+                  parsed_keys+=1
+              except (ValueError,TypeError,KeyError) as exc:
+                  invalid_keys+=1;key_errors[str(exc)]+=1
+                  if len(key_examples)<5:
+                      key_examples.append({'raw_ids':{k:str(row.get(k))[:80] for k in key_fields},'error':str(exc)})
+                  continue
+              if len(key_examples)<5:
+                  key_examples.append({'raw_ids':{k:str(row.get(k))[:80] for k in key_fields},'parsed':list(k),'hand_key_exists':k in hand})
+              if k not in hand:continue
+              try:
+                  if k in all_joined:duplicate+=1;ambiguous.add(k);continue
+                  all_joined.add(k)
+                  p=points(row,33)
+                  q=np.array([[float(row[f'point_{i}_{name}']) for name in ('visibility','presence')] for i in range(33)])
+                  if not np.isfinite(q).all():raise ValueError('Nonfinite pose confidence')
+                  if min(q[11].min(),q[12].min())<.5:
+                      rejection_counts['shoulder_confidence']+=1;continue
+                  # Side assignment must agree across plausible image aspect ratios.
+                  # These are sensitivity probes, not verified camera calibration.
+                  sides=[]
+                  for aspect in (1.,4/3,16/9):
+                      xy=p[:,:2]*[aspect,1.]
+                      wrist=hand[k][0,:2]*[aspect,1.]
+                      shoulder=float(np.linalg.norm(xy[11]-xy[12]))
+                      if shoulder<=1e-4:
+                          rejection_counts['degenerate_shoulder']+=1;break
+                      d=[float(np.linalg.norm(xy[j]-wrist)/shoulder) for j in (15,16)]
+                      side=int(np.argmin(d));indices=(11,13,15) if side==0 else (12,14,16)
+                      if d[side]>.35:
+                          rejection_counts['wrist_distance']+=1;break
+                      if abs(d[0]-d[1])<.1:
+                          rejection_counts['ambiguous_wrist']+=1;break
+                      if q[list(indices)].min()<.5:
+                          rejection_counts['arm_confidence']+=1;break
+                      sides.append(side)
+                  if len(sides)==3:
+                      if len(set(sides))==1:
+                          joined[k]='left' if sides[0]==0 else 'right'
+                          if k in wanted and wanted[k]==joined[k]:selected_pose[k]=p.copy()
+                      else:rejection_counts['aspect_side_disagreement']+=1
+              except (ValueError,TypeError,KeyError) as exc:
+                  malformed+=1;match_errors[str(exc)]+=1
+          pose_stream.close()
+          for k in ambiguous:
+              joined.pop(k,None);selected_pose.pop(k,None)
+          # Split on side changes as well as video/annotation/frame gaps.
+          side_groups=defaultdict(list)
+          for k,side in joined.items():side_groups[side].append(k)
+          report['pose_full_scan']={'bytes_requested':expected_size,'complete_csv_rows':body_rows,'parsed_key_rows':parsed_keys,'invalid_key_rows':invalid_keys,'key_error_counts':dict(key_errors),'key_examples':key_examples,'malformed_matched_rows':malformed,'matched_row_error_counts':dict(match_errors),'duplicate_matched_keys':duplicate,'exact_hand_pose_matches':len(all_joined),'unambiguous_visible_wrist_matches':len(joined),'side_counts':dict(Counter(joined.values())),'continuity_by_side':{side:run_stats(keys) for side,keys in side_groups.items()},'full_pose_file_scanned':True,'all_pose_landmarks_validated':False,'rejection_counts':dict(rejection_counts),'source_fps_verified':False,'source_aspect_verified':False}
+          candidates=[]
+          for side,keys in side_groups.items():
+              for (video,annotation),start,end in runs(keys):
+                  if end-start+1>=25:
+                      candidates.append({'video_index':video,'annotation_number':annotation,'side':side,'first_frame':start,'last_frame':end,'frames':end-start+1,'approved':False})
+          report['continuous_candidates']=sorted(candidates,key=lambda r:(-r['frames'],r['video_index'],r['first_frame']))[:50]
+          report['continuous_candidate_count']=len(candidates)
+          # Retarget geometry only, using measured target proportions and synthetic
+          # driver directions. Do not use unapproved external tracks as motion assets.
+          def unit(v):
+              n=float(np.linalg.norm(v))
+              if n<=1e-8 or not math.isfinite(n):raise ValueError('Degenerate bone')
+              return v/n
+          def retarget(origin,lengths,directions):
+              pts=[np.asarray(origin,dtype=float)]
+              for length,direction in zip(lengths,directions):
+                  if not math.isfinite(length) or length<=0:raise ValueError('Invalid bone length')
+                  pts.append(pts[-1]+length*unit(np.asarray(direction,dtype=float)))
+              return np.array(pts)
+          np.testing.assert_allclose(retarget([0.,0.],[2.,3.],[[5.,0.],[0.,4.]]),[[0.,0.],[2.,0.],[2.,3.]])
+          for bad in ([0.,0.],[float('nan'),1.]):
+              try:retarget([0.,0.],[1.],[bad])
+              except ValueError:pass
+              else:raise AssertionError('Degenerate driver direction accepted')
+          targets=[]
+          for host in ('Alex','Emma'):
+              control=json.loads((Path('controls')/f'{host}-face_only_negative_control-track.json').read_text())
+              assert control['summary']['host']==host and not control['summary']['driver_eligible']
+              p=None
+              for frame in control['frames']:
+                  a=frame.get('pose_pixel_xy_visibility')
+                  if a is None:continue
+                  a=np.asarray(a,dtype=float)
+                  if a.shape==(33,3) and np.isfinite(a).all() and a[[11,12,14,16],2].min()>=.45:
+                      p=a;break
+              if p is None:
+                  targets.append({'host':host,'test':'blocked: no sufficiently visible target arm'});continue
+              origin=p[12,:2];elbow=p[14,:2];wrist=p[16,:2]
+              lengths=np.array([np.linalg.norm(elbow-origin),np.linalg.norm(wrist-elbow)])
+              d0=unit(elbow-origin);d1=unit(wrist-elbow)
+              def rot(d,angle):
+                  c=math.cos(angle);s=math.sin(angle)
+                  return np.array([[c,-s],[s,c]])@d
+              trace=[]
+              for i in range(50):
+                  env=math.sin(math.pi*i/49)**2
+                  trace.append(retarget(origin,lengths,[rot(d0,.10*env),rot(d1,.16*env)]))
+              trace=np.array(trace)
+              err=float(np.max(np.abs(np.linalg.norm(np.diff(trace,axis=1),axis=2)-lengths)))
+              np.testing.assert_allclose(trace[0],np.array([origin,elbow,wrist]),atol=1e-8)
+              np.testing.assert_allclose(trace[0],trace[-1],atol=1e-8)
+              assert err<1e-8
+              targets.append({'host':host,'test':'passed','synthetic_driver_frames':50,'target_bone_lengths_px':lengths.tolist(),'max_bone_length_error_px':err,'max_wrist_displacement_px':float(np.max(np.linalg.norm(trace[:,2]-trace[0,2],axis=1))),'real_driver_retargeted':False,'appearance_rendered':False})
+          report['target_geometry_tests']=targets
+          assert set(selected_pose)==set(wanted),'Previously screened candidate rows did not reproduce'
+          # Fixed-length 2D projected kinematics only. Z is not metric depth.
+          # Apply signed direction changes, rather than copying a speaker's appearance.
+          # Left-to-right mapping uses an explicit horizontal reflection assumption.
+          parents=[-1,0,1,2,3,0,5,6,7,0,9,10,11,0,13,14,15,0,17,18,19]
+          def angles(a,b):
+              if np.any(np.linalg.norm(a,axis=-1)<=1e-8) or np.any(np.linalg.norm(b,axis=-1)<=1e-8):
+                  raise ValueError('Degenerate projected source bone')
+              cross=a[...,0]*b[...,1]-a[...,1]*b[...,0]
+              dot=np.sum(a*b,axis=-1)
+              return np.arctan2(cross,dot)
+          def rotate2(v,a):
+              c=np.cos(a);s=np.sin(a)
+              return np.stack([c*v[...,0]-s*v[...,1],s*v[...,0]+c*v[...,1]],axis=-1)
+          np.testing.assert_allclose(rotate2(np.array([1.,0.]),math.pi/2),[0.,1.],atol=1e-8)
+          np.testing.assert_allclose(angles(np.array([[1.,0.]]),np.array([[0.,1.]])),[math.pi/2])
+          projected=[]
+          for host in ('Alex','Emma'):
+              control=json.loads((Path('controls')/f'{host}-face_only_negative_control-track.json').read_text())
+              rest=None
+              for frame in control['frames']:
+                  if frame.get('pose_pixel_xy_visibility') is None:continue
+                  p=np.asarray(frame['pose_pixel_xy_visibility'],dtype=float)
+                  if p.shape!=(33,3) or not np.isfinite(p).all() or p[[11,12,14,16],2].min()<.45:continue
+                  shoulder_span=float(np.linalg.norm(p[11,:2]-p[12,:2]))
+                  if shoulder_span<60:continue
+                  hands=[np.asarray(x,dtype=float) for x in frame['hands_pixel_xy']]
+                  hands=[x for x in hands if x.shape==(21,2) and np.isfinite(x).all()]
+                  if not hands:continue
+                  hand_rest=min(hands,key=lambda x:np.linalg.norm(x[0]-p[16,:2]))
+                  if np.linalg.norm(hand_rest[0]-p[16,:2])>.35*shoulder_span:continue
+                  if np.linalg.norm(hand_rest[0]-p[16,:2])+0.1*shoulder_span>=np.linalg.norm(hand_rest[0]-p[15,:2]):continue
+                  arm_rest=np.stack([p[12,:2],p[14,:2],hand_rest[0]])
+                  arm_vectors=np.diff(arm_rest,axis=0)
+                  finger_vectors=np.array([hand_rest[j]-hand_rest[parents[j]] for j in range(1,21)])
+                  if np.min(np.linalg.norm(arm_vectors,axis=1))<1 or np.min(np.linalg.norm(finger_vectors,axis=1))<1:continue
+                  rest=(arm_rest,hand_rest,arm_vectors,finger_vectors,shoulder_span,frame['frame']);break
+              if rest is None:
+                  projected.append({'host':host,'status':'blocked_no_target_rest_geometry'});continue
+              arm_rest,hand_rest,arm_vectors,finger_vectors,shoulder_span,rest_frame=rest
+              for c in screened['continuous_candidates']:
+                  keys=[(c['video_index'],c['annotation_number'],i) for i in range(c['first_frame'],c['last_frame']+1)]
+                  assert len(keys)==c['frames']
+                  source_side=c['side']
+                  records=[]
+                  for aspect in (1.,4/3,16/9):
+                      try:
+                          scale=np.array([-aspect if source_side=='left' else aspect,1.])
+                          idx=(11,13) if source_side=='left' else (12,14)
+                          source_arms=np.array([np.stack([selected_pose[k][idx[0],:2],selected_pose[k][idx[1],:2],hand[k][0,:2]])*scale for k in keys])
+                          source_hands=np.array([hand[k][:,:2]*scale for k in keys])
+                          av=np.diff(source_arms,axis=1)
+                          fv=np.stack([source_hands[:,j]-source_hands[:,parents[j]] for j in range(1,21)],axis=1)
+                          da=angles(av[0],av);df=angles(fv[0],fv)
+                          target_arm=np.zeros((len(keys),3,2));target_arm[:,0]=arm_rest[0]
+                          target_arm[:,1:]=target_arm[:,0:1]+np.cumsum(rotate2(arm_vectors,da),axis=1)
+                          target_hand=np.zeros((len(keys),21,2));target_hand[:,0]=target_arm[:,2]
+                          moved=rotate2(finger_vectors,df)
+                          for j in range(1,21):
+                              target_hand[:,j]=target_hand[:,parents[j]]+moved[:,j-1]
+                          arm_error=float(np.max(np.abs(np.linalg.norm(np.diff(target_arm,axis=1),axis=2)-np.linalg.norm(arm_vectors,axis=1))))
+                          actual=np.stack([target_hand[:,j]-target_hand[:,parents[j]] for j in range(1,21)],axis=1)
+                          hand_error=float(np.max(np.abs(np.linalg.norm(actual,axis=2)-np.linalg.norm(finger_vectors,axis=1))))
+                          np.testing.assert_allclose(target_arm[0],arm_rest,atol=1e-8)
+                          np.testing.assert_allclose(target_hand[0],hand_rest,atol=1e-8)
+                          assert arm_error<1e-8 and hand_error<1e-8
+                          wrist=target_arm[:,2]
+                          records.append({'aspect_assumption':aspect,'frames':len(keys),'max_arm_bone_error_px':arm_error,'max_hand_bone_error_px':hand_error,'max_wrist_excursion_shoulder_units':float(np.max(np.linalg.norm(wrist-wrist[0],axis=1))/shoulder_span),'max_wrist_step_shoulder_units':float(np.max(np.linalg.norm(np.diff(wrist,axis=0),axis=1))/shoulder_span),'max_finger_direction_step_deg':float(np.degrees(np.max(np.abs(angles(fv[:-1],fv[1:]))))),'independent_finger_direction_motion':bool(np.max(np.abs(angles(fv[:,8],fv[:,9])-angles(fv[0,8],fv[0,9])))>1e-3)})
+                      except ValueError as exc:
+                          records.append({'aspect_assumption':aspect,'rejected':str(exc)})
+                  passed=len(records)==3 and all('rejected' not in r for r in records)
+                  projected.append({'host':host,'source_candidate':c,'target_rest_frame':rest_frame,'status':'geometry_only' if passed else 'degenerate_source_projection','source_side_verified':False,'target_side':'right_assumed','aspect_tests':records,'approved':False})
+          report['recorded_projection_tests']=projected
+          report['geometry_only_candidates_by_host']={host:sum(r['host']==host and r['status']=='geometry_only' for r in projected) for host in ('Alex','Emma')}
+          report['real_driver_projection_research']=True
+          report['real_driver_approved']=False
+          report['raw_external_coordinates_uploaded']=False
+          report['appearance_rendered']=False
+          gates={'complete_pose_byte_coverage':report['pose_transport']['full_file_byte_coverage'],'parsed_pose_keys':parsed_keys>0 and parsed_keys/body_rows>=.95,'exact_key_matches':len(all_joined)>0,'valid_side_matches':len(joined)>0,'continuous_visible_side_run_ge_25':any(run_stats(keys)['runs_ge_25_frames']>0 for keys in side_groups.values()),'synthetic_target_geometry':all(x['test']=='passed' for x in targets),'screened_candidate_rows_reproduced':set(selected_pose)==set(wanted),'recorded_projection_geometry':all(v>0 for v in report['geometry_only_candidates_by_host'].values())}
+          report['engineering_gates']=gates
+          report['engineering_pass']=all(gates.values())
+          report['next']='Resolve exact tracking license scope, source camera aspect and fps, inspect projection jitter and joint limits, then choose a pose-conditioned appearance renderer. Geometry-only success is not visual acceptance.'
+          (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
+          print('V4_RECORDED_PROJECTION',json.dumps({k:v for k,v in report.items() if k not in ('license_evidence','recorded_projection_tests','exact_case_license_documents')},allow_nan=False),flush=True)
+          for row in projected:print('V4_PROJECTED_CANDIDATE',json.dumps(row,allow_nan=False),flush=True)
+          print('V4_EXACT_LICENSE_FILES',json.dumps(licenses,allow_nan=False),flush=True)
+          print('V4_LICENSE_REVIEW_EVIDENCE',json.dumps(evidence,allow_nan=False),flush=True)
+          assert all(gates.values()),f'Failed engineering gates: {[k for k,v in gates.items() if not v]}'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-recorded-projection-internal
+          path: recorded-projection/
+          retention-days: 30
+          if-no-files-found: warn
