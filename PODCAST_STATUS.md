@@ -251,3 +251,13 @@ Selected architecture: licensed authored character mesh + controllable full-body
 Detailed route, exclusions, licensing gates, pipeline diagram, POC tests and acceptance thresholds: podcast-v4/V4.2.7_HUMAN_RECONSTRUCTION_ROUTE.md.
 
 Next action: implement a minimal offline POC with one licensed clothed character FBX, a short original/licensed motion capture sequence, full-sequence retargeting and multi-view visual QA. Do not integrate Alex/Emma or touch production until licensing and visual gates A-D pass. No current POC or production asset is claimed.
+
+
+## V4.2.7-A SOMA-X native runtime smoke test started (2026-12-18)
+
+- Previous V4.2.6-F CI run 50238045111 was confirmed completed/success, with its single job and all steps successful; artifact 17200915246 exists and is not expired.
+- Added podcast-v4/soma_x_smoke_test.py and .github/workflows/podcast-v4-2-7-soma.yml.
+- The new smoke test pins py-soma-x==0.3.6 and CPU PyTorch, instantiates native SOMA body plus left/right SOMA hands, runs neutral-pose geometry and finite-value checks, and writes a JSON report. It deliberately does not load SMPL/MANO third-party files or claim character/motion/visual acceptance.
+- V4.2.7-A CI run 50245276972 is queued; wait for this run before deciding pass/fail. No redundant run was started.
+- SOMA-X 0.3.6 is the latest PyPI release checked on 2026-12-18; its native package/assets are Apache-2.0. Optional third-party model files keep separate licenses.
+- No production files or MuseTalk V1.5 were changed. No Alex/Emma assets or videos generated.
