@@ -9,6 +9,7 @@ from gesture_audit import (
     relative_angles,
     repair_isolated_reversals,
     rotate,
+    normalize_handedness,
 )
 
 
@@ -48,6 +49,12 @@ class GestureAuditTests(unittest.TestCase):
         vector = np.array([12.0, -7.0])
         moved = rotate(vector, math.radians(37.0))
         self.assertAlmostEqual(float(np.linalg.norm(moved)), float(np.linalg.norm(vector)), places=12)
+
+    def test_annotation_handedness_abbreviations_are_normalized(self):
+        self.assertEqual(normalize_handedness("RH"), "right")
+        self.assertEqual(normalize_handedness("LH"), "left")
+        self.assertEqual(normalize_handedness("both"), "both")
+        self.assertIsNone(normalize_handedness("unknown"))
 
 
 if __name__ == "__main__":
