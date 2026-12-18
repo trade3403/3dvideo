@@ -63,9 +63,9 @@ jobs:
           for side in left right; do
             blender --background --factory-startup --python-exit-code 1 \
               --python podcast-v4/blender_surface_build.py -- \
-              --bvh "hand-qa-bvh/synthetic-${'${side}'}-arm-hand.bvh" \
+              --bvh "hand-qa-bvh/synthetic-${side}-arm-hand.bvh" \
               --side "$side" \
-              --out "surface-scenes/synthetic-${'${side}'}-continuous-surface.blend"
+              --out "surface-scenes/synthetic-${side}-continuous-surface.blend"
           done
 
       - name: Verify both Blender scenes
