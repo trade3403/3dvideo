@@ -193,3 +193,18 @@ Artifact ZIP SHA256: e235fe821e3a3d4e20d54b5de493fdbd6cabdb5b29984bade9a86f4013b
 The BVH files are standard hierarchical motion interchange files with the project coordinate convention documented as right-handed metres, Y-up, Z-forward. The CI validates hierarchy, channels and finite frame data; a real Blender import/visual inspection has not yet been performed. These remain synthetic motion files, not a skinned human character. No human mesh, cloth, face, production asset or visual approval exists. Approved assets remain zero. MuseTalk V1.5 and production files remain untouched.
 
 Next: V4.2.6-C procedural tube mesh, two-joint linear-blend skinning, normalized influence weights and deterministic deformed-mesh checks. Continue with synthetic geometry only; no Alex/Emma identity assets or source videos.
+
+
+## V4.2.6-E continuous surface and sleeve proxy (2026-12-18; CI running)
+
+V4.2.6-D is verified green at run 50226351997 on HEAD a58b36202cc12e9de6e2b0809031c3f11e90bf92. The run executed Python regression suites, generated BVH/OBJ inputs, installed Blender, imported both sides, verified animated mesh deformation, saved both .blend scenes, and uploaded artifact 17195781081 (522,594 bytes).
+
+Started V4.2.6-E on branch experiment/podcast-musetalk-v15:
+- Added podcast-v4/blender_surface_build.py. It creates a synthetic upper-arm/forearm/hand surface from BVH rest bones, adds joint transition volumes and an upper-arm sleeve proxy, voxel-unions the geometry, assigns two normalized nearest-bone influences, and checks connected components, manifold edge incidence, and animated deformation inside Blender.
+- Added .github/workflows/podcast-v4-surface.yml. It runs all kinematic/hand/mesh regression tests, builds both left and right surfaces in headless Blender, and archives the scenes.
+- Fixed side-variable expansion in the workflow shell paths and made the armature binding explicit.
+- Set cancel-in-progress true so stale workflow runs do not block the current revision.
+
+CI history: initial E run 50227945012 failed before the current corrections because its shell side path was malformed. Intermediate stale runs were cancelled. Current HEAD f7da5526bdc58df1215acaa730c48e493652d75c; current E run 50228105381 is in progress. No E success is claimed yet.
+
+Scope remains synthetic geometry only. The sleeve is a geometric proxy, not a cloth simulation or realistic garment. Visual acceptance remains false; approved assets remain zero; no Alex/Emma identity assets, source videos, MuseTalk V1.5, or production files were changed.
