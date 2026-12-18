@@ -1,0 +1,212 @@
+name: Podcast V4.2.3 gesture synchronization and retarget geometry
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: ['.github/workflows/podcast-v4-gesture-retarget.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: podcast-v4-gesture-retarget
+  cancel-in-progress: false
+jobs:
+  retarget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50068637522
+          name: podcast-v4-gesture-validation-internal
+          path: validated
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50053727502
+          name: podcast-v4-motion-intake-calibration-internal
+          path: controls
+      - name: Check synchronized source tracks and test target bone-length preservation
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4
+          python -u - <<'PY'
+          import csv,hashlib,io,json,math,re
+          from collections import Counter,defaultdict
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.parse import urlsplit
+          import numpy as np
+          out=Path('gesture-retarget');out.mkdir(exist_ok=False)
+          previous=json.loads(Path('validated/report.json').read_text())
+          assert previous['hand_track']['valid_rows']==10981
+          assert previous['approved_assets']==0 and not previous['tracking_file_license_verified']
+          report={'stage':'V4.2.3','source_run':50068637522,'source_artifact':17123481832,'target_calibration_run':50053727502,'approved_assets':0,'approved_recorded_drivers':0,'metric_3d_reconstruction':False,'real_video_downloaded':False,'new_video_rendered':False,'lan_deployed':False,'musetalk_changed':False}
+          # Record bounded source-license passages for manual scope review. No automatic grant.
+          evidence=[]
+          for name,doc in previous.get('licensing_documents',{}).items():
+              body=doc.get('text_excerpt','')
+              lines=body.splitlines()
+              hits=[i for i,line in enumerate(lines) if re.search(r'creative commons|cc.by|tracking data|non.commercial|annotation data',line,re.I)]
+              excerpts=[]
+              for i in hits[:6]:
+                  excerpt=' '.join(lines[max(0,i-1):i+2])[:400]
+                  if excerpt not in excerpts:excerpts.append(excerpt)
+              evidence.append({'document':name,'sha256':doc.get('sha256'),'excerpts':excerpts})
+          report['license_evidence']=evidence
+          report['tracking_file_license_verified']=False
+          report['coordinate_policy']='Image-normalized x/y and relative depth are not metric world coordinates. No source aspect ratio, fps, or hand side is assumed verified.'
+          report['paper']='https://doi.org/10.1038/s41597-025-06020-6'
+          def href(v):
+              return v.get('href') if isinstance(v,dict) else v if isinstance(v,str) else None
+          def get(url,limit,partial=False):
+              p=urlsplit(url)
+              if p.scheme!='https' or p.hostname not in ('api.osf.io','osf.io','files.osf.io','waterbutler.osf.io'):raise ValueError('Unexpected OSF URL')
+              headers={'User-Agent':'3dvideo-retarget-research/1.0','Accept-Encoding':'identity'}
+              if partial:headers['Range']=f'bytes=0-{limit-1}'
+              with urlopen(Request(url,headers=headers),timeout=45) as r:
+                  data=r.read(limit+1)
+                  if len(data)>limit:raise ValueError('Response exceeds limit')
+                  return data,r.status,r.headers.get('Content-Range')
+          def pages(url):
+              for _ in range(5):
+                  if not url:return
+                  obj=json.loads(get(url,2*1024*1024)[0])
+                  yield from obj['data']
+                  url=href(obj.get('links',{}).get('next'))
+          roots=list(pages('https://api.osf.io/v2/nodes/9zkfm/files/osfstorage/'))
+          folder=next(x for x in roots if x['attributes'].get('name')=='04Tracking_data')
+          items={x['attributes']['name']:x for x in pages(href(folder['relationships']['files']['links']['related']))}
+          hand_item=items['hand_detection_results.csv'];pose_item=items['pose_detection_results_v2.csv']
+          assert hand_item['id']=='676a7cba689a8ff243c552eb' and pose_item['id']=='68b823998b0cd0fa69f25c01'
+          data,_,_=get(href(hand_item['links']['download']),20*1024*1024)
+          assert len(data)==13443012 and hashlib.sha256(data).hexdigest()==previous['hand_track']['sha256']
+          def key(row):
+              return tuple(int(row[k]) for k in ('video_index','annotation_number','frame_index'))
+          def points(row,n):
+              a=np.array([[float(row[f'point_{i}_{j}']) for j in 'xyz'] for i in range(n)],dtype=float)
+              if not np.isfinite(a).all():raise ValueError('Nonfinite landmarks')
+              return a
+          hand={}
+          for row in csv.DictReader(io.StringIO(data.decode('utf-8-sig'))):
+              k=key(row);assert k not in hand;hand[k]=points(row,21)
+          assert len(hand)==10981
+          del data
+          def runs(keys):
+              groups=defaultdict(list)
+              for v,a,f in keys:groups[(v,a)].append(f)
+              result=[]
+              for group,frames in groups.items():
+                  seq=sorted(set(frames));start=last=seq[0]
+                  for f in seq[1:]:
+                      if f!=last+1:result.append((group,start,last));start=f
+                      last=f
+                  result.append((group,start,last))
+              return sorted(result,key=lambda r:(-(r[2]-r[1]+1),r[0],r[1]))
+          def run_stats(keys):
+              r=runs(keys)
+              lengths=[b-a+1 for _,a,b in r]
+              return {'continuous_runs':len(r),'longest_frames':max(lengths,default=0),'runs_ge_25_frames':sum(n>=25 for n in lengths),'runs_ge_50_frames':sum(n>=50 for n in lengths)}
+          assert [b-a+1 for _,a,b in runs([(1,2,0),(1,2,1),(1,2,3),(2,2,0)])]==[2,1,1]
+          report['hand_continuity']=run_stats(hand)
+          limit=16*1024*1024
+          data,status,range_value=get(href(pose_item['links']['download']),limit,True)
+          assert status==206 and len(data)==limit and range_value==f'bytes 0-{limit-1}/441542164'
+          data=data[:data.rfind(b'\n')+1]
+          body_rows=0;malformed=0;duplicate=0;joined={};all_joined=set();ambiguous=set()
+          for row in csv.DictReader(io.StringIO(data.decode('utf-8-sig'))):
+              body_rows+=1
+              try:
+                  k=key(row)
+                  if k not in hand:continue
+                  if k in all_joined:duplicate+=1;ambiguous.add(k);continue
+                  all_joined.add(k)
+                  p=points(row,33)
+                  q=np.array([[float(row[f'point_{i}_{name}']) for name in ('visibility','presence')] for i in range(33)])
+                  if not np.isfinite(q).all():raise ValueError('Nonfinite pose confidence')
+                  if min(q[11].min(),q[12].min())<.5:continue
+                  # Side assignment must agree across plausible image aspect ratios.
+                  # These are sensitivity probes, not verified camera calibration.
+                  sides=[]
+                  for aspect in (1.,4/3,16/9):
+                      xy=p[:,:2]*[aspect,1.]
+                      wrist=hand[k][0,:2]*[aspect,1.]
+                      shoulder=float(np.linalg.norm(xy[11]-xy[12]))
+                      if shoulder<=1e-4:break
+                      d=[float(np.linalg.norm(xy[j]-wrist)/shoulder) for j in (15,16)]
+                      side=int(np.argmin(d));indices=(11,13,15) if side==0 else (12,14,16)
+                      if d[side]>.35 or abs(d[0]-d[1])<.1 or q[list(indices)].min()<.5:break
+                      sides.append(side)
+                  if len(sides)==3 and len(set(sides))==1:joined[k]='left' if sides[0]==0 else 'right'
+              except (ValueError,TypeError,KeyError):malformed+=1
+          for k in ambiguous:joined.pop(k,None)
+          # Split on side changes as well as video/annotation/frame gaps.
+          side_groups=defaultdict(list)
+          for k,side in joined.items():side_groups[side].append(k)
+          report['pose_prefix']={'bytes_requested':limit,'complete_csv_rows':body_rows,'malformed_matched_rows':malformed,'duplicate_matched_keys':duplicate,'exact_hand_pose_matches':len(all_joined),'unambiguous_visible_wrist_matches':len(joined),'side_counts':dict(Counter(joined.values())),'continuity_by_side':{side:run_stats(keys) for side,keys in side_groups.items()},'full_pose_file_validated':False,'source_fps_verified':False,'source_aspect_verified':False}
+          # Retarget geometry only, using measured target proportions and synthetic
+          # driver directions. Do not use unapproved external tracks as motion assets.
+          def unit(v):
+              n=float(np.linalg.norm(v))
+              if n<=1e-8 or not math.isfinite(n):raise ValueError('Degenerate bone')
+              return v/n
+          def retarget(origin,lengths,directions):
+              pts=[np.asarray(origin,dtype=float)]
+              for length,direction in zip(lengths,directions):
+                  if not math.isfinite(length) or length<=0:raise ValueError('Invalid bone length')
+                  pts.append(pts[-1]+length*unit(np.asarray(direction,dtype=float)))
+              return np.array(pts)
+          np.testing.assert_allclose(retarget([0.,0.],[2.,3.],[[5.,0.],[0.,4.]]),[[0.,0.],[2.,0.],[2.,3.]])
+          for bad in ([0.,0.],[float('nan'),1.]):
+              try:retarget([0.,0.],[1.],[bad])
+              except ValueError:pass
+              else:raise AssertionError('Degenerate driver direction accepted')
+          targets=[]
+          for host in ('Alex','Emma'):
+              control=json.loads((Path('controls')/f'{host}-face_only_negative_control-track.json').read_text())
+              assert control['summary']['host']==host and not control['summary']['driver_eligible']
+              p=None
+              for frame in control['frames']:
+                  a=frame.get('pose_pixel_xy_visibility')
+                  if a is None:continue
+                  a=np.asarray(a,dtype=float)
+                  if a.shape==(33,3) and np.isfinite(a).all() and a[[11,12,14,16],2].min()>=.45:
+                      p=a;break
+              if p is None:
+                  targets.append({'host':host,'test':'blocked: no sufficiently visible target arm'});continue
+              origin=p[12,:2];elbow=p[14,:2];wrist=p[16,:2]
+              lengths=np.array([np.linalg.norm(elbow-origin),np.linalg.norm(wrist-elbow)])
+              d0=unit(elbow-origin);d1=unit(wrist-elbow)
+              def rot(d,angle):
+                  c=math.cos(angle);s=math.sin(angle)
+                  return np.array([[c,-s],[s,c]])@d
+              trace=[]
+              for i in range(50):
+                  env=math.sin(math.pi*i/49)**2
+                  trace.append(retarget(origin,lengths,[rot(d0,.10*env),rot(d1,.16*env)]))
+              trace=np.array(trace)
+              err=float(np.max(np.abs(np.linalg.norm(np.diff(trace,axis=1),axis=2)-lengths)))
+              np.testing.assert_allclose(trace[0],np.array([origin,elbow,wrist]),atol=1e-8)
+              np.testing.assert_allclose(trace[0],trace[-1],atol=1e-8)
+              assert err<1e-8
+              targets.append({'host':host,'test':'passed','synthetic_driver_frames':50,'target_bone_lengths_px':lengths.tolist(),'max_bone_length_error_px':err,'max_wrist_displacement_px':float(np.max(np.linalg.norm(trace[:,2]-trace[0,2],axis=1))),'real_driver_retargeted':False,'appearance_rendered':False})
+          report['target_geometry_tests']=targets
+          report['next']='Confirm source tracking-file license, coordinate convention, clip aspect ratio and timing. Use only synchronized quality-gated tracks for actual retargeting; obtain suitable appearance assets and a pose-conditioned renderer.'
+          (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
+          print('V4_GESTURE_RETARGET',json.dumps({k:v for k,v in report.items() if k!='license_evidence'},allow_nan=False),flush=True)
+          print('V4_LICENSE_REVIEW_EVIDENCE',json.dumps(evidence,allow_nan=False),flush=True)
+          assert all(x['test']=='passed' for x in targets)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-gesture-retarget-internal
+          path: gesture-retarget/
+          retention-days: 30
+          if-no-files-found: warn
