@@ -98,8 +98,8 @@ def main():
                 groups[name].add([index], float(weight), "REPLACE")
     modifier = mesh.modifiers.new(name="SyntheticArmatureSkin", type="ARMATURE")
     modifier.object = armature
-    mesh.parent = armature
-    mesh.matrix_parent_inverse = armature.matrix_world.inverted()
+    # Keep mesh and armature as independent world-space objects; the armature
+    # modifier handles the object-space conversion and avoids a double parent transform.
 
     scene = bpy.context.scene
     scene.render.fps = 30
