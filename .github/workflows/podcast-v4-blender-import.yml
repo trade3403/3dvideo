@@ -1,0 +1,87 @@
+name: Podcast V4.2.6-D Blender skeletal skinning import
+
+on:
+  push:
+    branches:
+      - experiment/podcast-musetalk-v15
+    paths:
+      - podcast-v4/blender_scene_smoke.py
+      - podcast-v4/skinned_mesh.py
+      - podcast-v4/hand_qa_bvh.py
+      - podcast-v4/synthetic_rig.py
+      - .github/workflows/podcast-v4-blender-import.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: podcast-v4-blender-import
+  cancel-in-progress: false
+
+jobs:
+  blender-import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pinned Python dependency
+        run: python -m pip install --disable-pip-version-check numpy==1.26.4
+
+      - name: Run mesh, hand and skeleton regression tests
+        run: |
+          set -euo pipefail
+          python -m py_compile podcast-v4/synthetic_rig.py podcast-v4/hand_qa_bvh.py podcast-v4/skinned_mesh.py podcast-v4/blender_scene_smoke.py
+          python -m unittest discover -s podcast-v4 -p 'test_skinned_mesh.py' -v
+          python -m unittest discover -s podcast-v4 -p 'test_hand_qa_bvh.py' -v
+          python -m unittest discover -s podcast-v4 -p 'test_synthetic_rig.py' -v
+
+      - name: Generate BVH and synthetic skinned OBJ previews
+        run: |
+          set -euo pipefail
+          python podcast-v4/hand_qa_bvh.py --out hand-qa-bvh
+          python podcast-v4/skinned_mesh.py --out skinned-mesh
+
+      - name: Install headless Blender
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender
+          blender --version
+
+      - name: Import BVH and bind mesh in Blender for both sides
+        run: |
+          set -euo pipefail
+          mkdir -p blender-scenes
+          for side in left right; do
+            blender --background --factory-startup \
+              --python podcast-v4/blender_scene_smoke.py -- \
+              --mesh "skinned-mesh/synthetic-\${side}-rest.obj" \
+              --weights "skinned-mesh/synthetic-\${side}-weights.json" \
+              --bvh "hand-qa-bvh/synthetic-\${side}-arm-hand.bvh" \
+              --out "blender-scenes/synthetic-\${side}-skinning.blend"
+          done
+
+      - name: Verify Blender scenes were created
+        run: |
+          set -euo pipefail
+          test -s blender-scenes/synthetic-left-skinning.blend
+          test -s blender-scenes/synthetic-right-skinning.blend
+          find blender-scenes -type f -name '*.blend' -size +0c -print
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-6-d-blender-skinning-scenes-internal
+          path: |
+            blender-scenes/
+            hand-qa-bvh/
+            skinned-mesh/
+          retention-days: 30
+          if-no-files-found: error
