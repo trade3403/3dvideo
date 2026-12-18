@@ -1,0 +1,50 @@
+name: Podcast V4.2.7-I SOMA controlled arm pose motion
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_controlled_arm_motion.py"
+      - ".github/workflows/podcast-v4-2-7i-controlled-motion.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controlled-motion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Generate controlled upper-arm poses
+        run: python podcast-v4/soma_controlled_arm_motion.py
+      - name: Validate controlled motion output
+        run: |
+          python - <<'PY'
+          import json, math
+          d=json.load(open("soma-pose-motion/controlled-arm-motion.json"))
+          assert d["frame_count"]==3
+          assert d["pose_tensor_joint_indices"]["LeftArm"]==12
+          v=d["neutral_vertices"]
+          assert len(v)>10000 and all(math.isfinite(x) for p in v for x in p)
+          frames=d["frames"]
+          assert all(len(f["vertices"])==len(v) for f in frames)
+          delta=[math.dist(a,b) for a,b in zip(frames[0]["vertices"],frames[2]["vertices"])]
+          moved=sum(x>1e-6 for x in delta)
+          assert moved>100, f"insufficient pose response: {moved}"
+          print({"frames":3,"moved_vertices_between_extremes":moved,"max_delta":max(delta)})
+          PY
+      - name: Upload controlled motion evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-i-controlled-arm-motion
+          path: soma-pose-motion/
+          if-no-files-found: warn
+          retention-days: 30
