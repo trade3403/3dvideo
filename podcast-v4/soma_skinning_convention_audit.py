@@ -37,7 +37,7 @@ for label,fn in [
   for transpose in (False,True):
    M=S.transpose(0,2,1) if transpose else S
    posed=np.einsum("vj,jk->vk",Vh,M.transpose(0,2,1))[:,:,:3] if False else None
-   transformed=np.einsum("vjk,vk->vj",M[None,:,:,:] if False else M, Vh[:,None,:])
+   transformed=np.einsum("jkl,vl->vjk",M,Vh)
    blend=np.einsum("vj,vjk->vk",W,transformed)[:,:3]
    err=np.linalg.norm(blend-ref,axis=1)
    frame_scores.append({"angle":angle,"transpose":transpose,"rms":float(np.sqrt(np.mean(err**2))),
