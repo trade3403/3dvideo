@@ -36,12 +36,17 @@ class SyntheticRigTests(unittest.TestCase):
             self.assertLess(metrics["max_frame_to_frame_hand_joint_step_m"], .05)
 
     def test_left_right_are_mirrored_without_changing_bone_lengths(self):
-        _, left, _ = build_frame(.5, "left")
-        _, right, _ = build_frame(.5, "right")
+        left, left_hand, _ = build_frame(.5, "left")
+        right, right_hand, _ = build_frame(.5, "right")
         np.testing.assert_allclose(left["shoulder"][0], -right["shoulder"][0], atol=1e-12)
         self.assertAlmostEqual(
             np.linalg.norm(left["wrist"] - left["elbow"]),
             np.linalg.norm(right["wrist"] - right["elbow"]),
+            places=12,
+        )
+        self.assertAlmostEqual(
+            np.linalg.norm(left_hand[8] - left_hand[5]),
+            np.linalg.norm(right_hand[8] - right_hand[5]),
             places=12,
         )
 
