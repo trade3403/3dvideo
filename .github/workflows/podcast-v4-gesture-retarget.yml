@@ -39,6 +39,7 @@ jobs:
           python -u - <<'PY'
           import csv,hashlib,io,json,math,re
           from collections import Counter,defaultdict
+          from decimal import Decimal,InvalidOperation
           from pathlib import Path
           from urllib.request import Request,urlopen
           from urllib.parse import urlsplit
@@ -87,8 +88,25 @@ jobs:
           assert hand_item['id']=='676a7cba689a8ff243c552eb' and pose_item['id']=='68b823998b0cd0fa69f25c01'
           data,_,_=get(href(hand_item['links']['download']),20*1024*1024)
           assert len(data)==13443012 and hashlib.sha256(data).hexdigest()==previous['hand_track']['sha256']
+          key_fields=('video_index','annotation_number','frame_index')
+          def integer_id(raw):
+              try:
+                  value=Decimal(str(raw).strip())
+              except (InvalidOperation,ValueError,TypeError) as exc:
+                  raise ValueError('Invalid numeric identifier') from exc
+              if not value.is_finite() or value!=value.to_integral_value() or not 0<=value<=10**12:
+                  raise ValueError('Nonintegral, nonfinite or out-of-range identifier')
+              return int(value)
           def key(row):
-              return tuple(int(row[k]) for k in ('video_index','annotation_number','frame_index'))
+              return tuple(integer_id(row[k]) for k in key_fields)
+          assert key(dict(video_index='12.0',annotation_number='13.0',frame_index='0.0'))==(12,13,0)
+          assert key(dict(video_index=' 12 ',annotation_number='1.3e1',frame_index='0'))==(12,13,0)
+          for invalid in ('',None,'nan','inf','1.2','-1'):
+              try:integer_id(invalid)
+              except ValueError:pass
+              else:raise AssertionError('Invalid identifier accepted')
+          report['identifier_parser_self_test']='passed'
+          report['previous_run_with_zero_parsed_pose_rows']=50201456968
           def points(row,n):
               a=np.array([[float(row[f'point_{i}_{j}']) for j in 'xyz'] for i in range(n)],dtype=float)
               if not np.isfinite(a).all():raise ValueError('Nonfinite landmarks')
@@ -115,16 +133,28 @@ jobs:
               return {'continuous_runs':len(r),'longest_frames':max(lengths,default=0),'runs_ge_25_frames':sum(n>=25 for n in lengths),'runs_ge_50_frames':sum(n>=50 for n in lengths)}
           assert [b-a+1 for _,a,b in runs([(1,2,0),(1,2,1),(1,2,3),(2,2,0)])]==[2,1,1]
           report['hand_continuity']=run_stats(hand)
-          limit=16*1024*1024
+          limit=64*1024*1024
           data,status,range_value=get(href(pose_item['links']['download']),limit,True)
           assert status==206 and len(data)==limit and range_value==f'bytes 0-{limit-1}/441542164'
           data=data[:data.rfind(b'\n')+1]
           body_rows=0;malformed=0;duplicate=0;joined={};all_joined=set();ambiguous=set()
-          for row in csv.DictReader(io.StringIO(data.decode('utf-8-sig'))):
+          parsed_keys=0;invalid_keys=0;key_errors=Counter();match_errors=Counter();key_examples=[]
+          reader=csv.DictReader(io.StringIO(data.decode('utf-8-sig')))
+          assert reader.fieldnames==previous['pose_track_sample']['headers'],'Pose CSV header changed'
+          for row in reader:
               body_rows+=1
               try:
                   k=key(row)
-                  if k not in hand:continue
+                  parsed_keys+=1
+              except (ValueError,TypeError,KeyError) as exc:
+                  invalid_keys+=1;key_errors[str(exc)]+=1
+                  if len(key_examples)<5:
+                      key_examples.append({'raw_ids':{k:str(row.get(k))[:80] for k in key_fields},'error':str(exc)})
+                  continue
+              if len(key_examples)<5:
+                  key_examples.append({'raw_ids':{k:str(row.get(k))[:80] for k in key_fields},'parsed':list(k),'hand_key_exists':k in hand})
+              if k not in hand:continue
+              try:
                   if k in all_joined:duplicate+=1;ambiguous.add(k);continue
                   all_joined.add(k)
                   p=points(row,33)
@@ -144,12 +174,13 @@ jobs:
                       if d[side]>.35 or abs(d[0]-d[1])<.1 or q[list(indices)].min()<.5:break
                       sides.append(side)
                   if len(sides)==3 and len(set(sides))==1:joined[k]='left' if sides[0]==0 else 'right'
-              except (ValueError,TypeError,KeyError):malformed+=1
+              except (ValueError,TypeError,KeyError) as exc:
+                  malformed+=1;match_errors[str(exc)]+=1
           for k in ambiguous:joined.pop(k,None)
           # Split on side changes as well as video/annotation/frame gaps.
           side_groups=defaultdict(list)
           for k,side in joined.items():side_groups[side].append(k)
-          report['pose_prefix']={'bytes_requested':limit,'complete_csv_rows':body_rows,'malformed_matched_rows':malformed,'duplicate_matched_keys':duplicate,'exact_hand_pose_matches':len(all_joined),'unambiguous_visible_wrist_matches':len(joined),'side_counts':dict(Counter(joined.values())),'continuity_by_side':{side:run_stats(keys) for side,keys in side_groups.items()},'full_pose_file_validated':False,'source_fps_verified':False,'source_aspect_verified':False}
+          report['pose_prefix']={'bytes_requested':limit,'complete_csv_rows':body_rows,'parsed_key_rows':parsed_keys,'invalid_key_rows':invalid_keys,'key_error_counts':dict(key_errors),'key_examples':key_examples,'malformed_matched_rows':malformed,'matched_row_error_counts':dict(match_errors),'duplicate_matched_keys':duplicate,'exact_hand_pose_matches':len(all_joined),'unambiguous_visible_wrist_matches':len(joined),'side_counts':dict(Counter(joined.values())),'continuity_by_side':{side:run_stats(keys) for side,keys in side_groups.items()},'full_pose_file_validated':False,'source_fps_verified':False,'source_aspect_verified':False}
           # Retarget geometry only, using measured target proportions and synthetic
           # driver directions. Do not use unapproved external tracks as motion assets.
           def unit(v):
@@ -197,11 +228,14 @@ jobs:
               assert err<1e-8
               targets.append({'host':host,'test':'passed','synthetic_driver_frames':50,'target_bone_lengths_px':lengths.tolist(),'max_bone_length_error_px':err,'max_wrist_displacement_px':float(np.max(np.linalg.norm(trace[:,2]-trace[0,2],axis=1))),'real_driver_retargeted':False,'appearance_rendered':False})
           report['target_geometry_tests']=targets
+          gates={'parsed_pose_keys':parsed_keys>0 and parsed_keys/body_rows>=.95,'exact_key_matches':len(all_joined)>0,'valid_side_matches':len(joined)>0,'continuous_visible_side_run_ge_25':any(run_stats(keys)['runs_ge_25_frames']>0 for keys in side_groups.values()),'synthetic_target_geometry':all(x['test']=='passed' for x in targets)}
+          report['engineering_gates']=gates
+          report['engineering_pass']=all(gates.values())
           report['next']='Confirm source tracking-file license, coordinate convention, clip aspect ratio and timing. Use only synchronized quality-gated tracks for actual retargeting; obtain suitable appearance assets and a pose-conditioned renderer.'
           (out/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False))
           print('V4_GESTURE_RETARGET',json.dumps({k:v for k,v in report.items() if k!='license_evidence'},allow_nan=False),flush=True)
           print('V4_LICENSE_REVIEW_EVIDENCE',json.dumps(evidence,allow_nan=False),flush=True)
-          assert all(x['test']=='passed' for x in targets)
+          assert all(gates.values()),f'Failed engineering gates: {[k for k,v in gates.items() if not v]}'
           PY
       - uses: actions/upload-artifact@v4
         if: always()
