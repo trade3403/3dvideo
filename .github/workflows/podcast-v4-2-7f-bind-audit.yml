@@ -1,0 +1,34 @@
+name: Podcast V4.2.7-F SOMA bind transform calibration audit
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_bind_transform_audit.py"
+      - ".github/workflows/podcast-v4-2-7f-bind-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bind-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Audit exact bind and T-pose matrices
+        run: python podcast-v4/soma_bind_transform_audit.py
+      - name: Upload bind audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-f-bind-transform-audit
+          path: soma-bind-audit/
+          if-no-files-found: warn
+          retention-days: 30
