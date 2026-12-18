@@ -1,0 +1,73 @@
+name: Podcast V4.2.6 synthetic 3D kinematic rig
+
+on:
+  push:
+    branches:
+      - experiment/podcast-musetalk-v15
+    paths:
+      - .github/workflows/podcast-v4-synthetic-rig.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: podcast-v4-synthetic-rig
+  cancel-in-progress: false
+
+jobs:
+  synthetic-rig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pinned dependency
+        run: python -m pip install --disable-pip-version-check numpy==1.26.4
+
+      - name: Compile and test 3D kinematic constraints
+        run: |
+          set -euo pipefail
+          python -m py_compile podcast-v4/synthetic_rig.py podcast-v4/test_synthetic_rig.py
+          python -m unittest discover -s podcast-v4 -p 'test_synthetic_rig.py' -v
+
+      - name: Generate deterministic left/right upper-arm and hand trajectories
+        run: |
+          set -euo pipefail
+          python -u podcast-v4/synthetic_rig.py --out synthetic-rig
+
+      - name: Verify trajectory hashes and report invariants
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("synthetic-rig")
+          report = json.loads((root / "report.json").read_text())
+          assert report["stage"] == "V4.2.6-synthetic-kinematics"
+          assert report["approved_assets"] == 0
+          assert report["visual_acceptance"] is False
+          assert len(report["reports"]) == 2
+          for item in report["reports"]:
+              path = root / f"synthetic-{item['side']}-arm-hand.json"
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              assert digest == item["trajectory_sha256"]
+              assert item["fixed_arm_lengths_pass"]
+              assert item["fixed_hand_lengths_pass"]
+              assert item["rest_to_rest_pass"]
+              assert item["continuity_finite_difference_pass"]
+          print("V4_2_6_TRAJECTORY_HASHES_AND_INVARIANTS_OK")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-6-synthetic-3d-rig-internal
+          path: synthetic-rig/
+          retention-days: 30
+          if-no-files-found: error
