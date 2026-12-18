@@ -242,3 +242,12 @@ Artifact 17200915246 from CI run 50238045111 was downloaded and all six 640x640 
 Detailed findings and SHA256 hashes are in podcast-v4/V4.2.6-F_VISUAL_AUDIT.md. Keep the current mesh as a diagnostic fixture only; do not approve it as an Alex/Emma asset.
 
 Next: assess a licensed controllable high-resolution body/hand mesh or pose-conditioned reconstruction route, then define anatomy-aware surface and full-sequence visual/temporal tests. Check licenses before any external assets. No real-person video or podcast was generated; production environment and MuseTalk V1.5 remain unchanged.
+
+
+## V4.2.7 route decision (2026-12-18)
+
+Selected architecture: licensed authored character mesh + controllable full-body/hand rig + retargeted original/licensed motion. Character Creator 5 is the first candidate for a clothed high-resolution FBX asset, subject to item-by-item export licensing. NVIDIA SOMA-X native Apache-2.0 assets are a candidate neutral pose/rig interchange layer, not the final photorealistic host mesh. Keep SMPL-X full Model/MANO/AMASS and GESRes out of commercial production unless separate rights are obtained. SMPL-X Body CC-BY-4.0 is a separate subset license and must not be confused with the restricted full Model/fitting tools.
+
+Detailed route, exclusions, licensing gates, pipeline diagram, POC tests and acceptance thresholds: podcast-v4/V4.2.7_HUMAN_RECONSTRUCTION_ROUTE.md.
+
+Next action: implement a minimal offline POC with one licensed clothed character FBX, a short original/licensed motion capture sequence, full-sequence retargeting and multi-view visual QA. Do not integrate Alex/Emma or touch production until licensing and visual gates A-D pass. No current POC or production asset is claimed.
