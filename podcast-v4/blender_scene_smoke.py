@@ -1,4 +1,7 @@
-"""Headless Blender import, vertex-group binding and animated deformation smoke test."""
+"""Headless Blender import, vertex-group binding and animated deformation smoke test.
+
+CI stage V4.2.6-D: validates the actual Blender dependency graph, not just file syntax.
+"""
 import argparse
 import json
 import sys
