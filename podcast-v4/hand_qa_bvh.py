@@ -122,7 +122,7 @@ def inspect_sequence(side):
     previous = None
     for i in range(FRAME_COUNT):
         t = i / (FRAME_COUNT - 1)
-        _, _, hand = build_frame(t, side)
+        _, hand, _ = build_frame(t, side)
         flex = finger_flexion(hand)
         flat = np.asarray([v for finger in FINGER_NAMES for v in flex[finger]])
         if previous is not None:
