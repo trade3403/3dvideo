@@ -5,7 +5,7 @@ on:
     branches:
       - experiment/podcast-musetalk-v15
     paths:
-      - podcast-v4/blender_surface_build.py
+      - podcast-v4/blender_surface_build.py\n      - podcast-v4/blender_surface_render.py
       - podcast-v4/blender_scene_smoke.py
       - podcast-v4/skinned_mesh.py
       - podcast-v4/hand_qa_bvh.py
@@ -75,11 +75,22 @@ jobs:
           test -s surface-scenes/synthetic-right-continuous-surface.blend
           find surface-scenes -type f -name '*.blend' -size +0c -print
 
+      - name: Render three synthetic diagnostic poses for both sides
+        run: |
+          set -euo pipefail
+          mkdir -p surface-renders
+          for side in left right; do
+            blender --background --factory-startup --python-exit-code 1 \
+              --python podcast-v4/blender_surface_render.py -- \
+              --blend "surface-scenes/synthetic-${side}-continuous-surface.blend" \
+              --out "surface-renders/${side}"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: podcast-v4-2-6-e-continuous-surface-internal
           path: |
-            surface-scenes/
+            surface-scenes/\n            surface-renders/
             hand-qa-bvh/
           retention-days: 30
           if-no-files-found: error
