@@ -26,18 +26,31 @@ for vi,row in enumerate(weights):
  for ji,w in enumerate(row):
   if w>1e-6:obj.vertex_groups[ji].add([vi],float(w),"REPLACE")
 mod=obj.modifiers.new("SOMA_Armature","ARMATURE"); mod.object=arm; obj.parent=arm
-bpy.context.view_layer.update()
-before=[obj.matrix_world@v.co for v in obj.data.vertices]
-candidate=next((n for n in names if n.endswith("Arm") and "ForeArm" not in n),None)
-assert candidate,"No upper-arm bone found"
-pb=arm.pose.bones[candidate]; pb.rotation_mode="XYZ"; pb.rotation_euler[1]=0.08
-bpy.context.view_layer.update()
-after=[obj.matrix_world@v.co for v in obj.data.vertices]
-delta=[(a-b).length for a,b in zip(after,before)]
-moved=sum(x>1e-6 for x in delta); max_delta=max(delta)
-assert moved>10 and max_delta>1e-5,"Pose test did not deform mesh"
+def evaluated_world_vertices():
+ bpy.context.view_layer.update()
+ depsgraph=bpy.context.evaluated_depsgraph_get()
+ evaluated=obj.evaluated_get(depsgraph)
+ mesh_eval=evaluated.to_mesh()
+ try:return [evaluated.matrix_world@v.co.copy() for v in mesh_eval.vertices]
+ finally:evaluated.to_mesh_clear()
+before=evaluated_world_vertices()
+# Pick the bone with the greatest native skinning influence; don't guess from naming suffixes.
+influence=[sum(row[i] for row in weights) for i in range(len(names))]
+candidate_index=max(range(len(names)),key=lambda i:influence[i])
+candidate=names[candidate_index]
+assert influence[candidate_index]>1e-3,"No bone has measurable skinning influence"
+pb=arm.pose.bones[candidate]; pb.rotation_mode="XYZ"
+# Test axes independently and retain the largest evaluated-mesh response.
+best={"moved":0,"max_delta":0.0,"axis":None}
+for axis in range(3):
+ pb.rotation_euler=(0.0,0.0,0.0); pb.rotation_euler[axis]=0.35
+ after=evaluated_world_vertices()
+ delta=[(a-b).length for a,b in zip(after,before)]
+ moved=sum(x>1e-6 for x in delta); max_delta=max(delta)
+ if max_delta>best["max_delta"]:best={"moved":moved,"max_delta":max_delta,"axis":axis}
+assert best["moved"]>10 and best["max_delta"]>1e-5, "Evaluated armature modifier produced no measurable deformation"
 report={"vertices":len(verts),"faces":len(faces),"bones":len(names),"normalized_weights":True,
- "pose_test_bone":candidate,"moved_vertices":moved,"max_vertex_displacement":max_delta,
+ "pose_test_bone":candidate,"pose_test_axis":best["axis"],"moved_vertices":best["moved"],"max_vertex_displacement":best["max_delta"],
  "visual_acceptance":False,"production_approved":False}
 (root/"blender-rig-report.json").write_text(json.dumps(report,indent=2)+"\n")
 bpy.ops.wm.save_as_mainfile(filepath=str(root/"soma-rig-poc.blend"))
