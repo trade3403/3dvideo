@@ -130,3 +130,34 @@ This is a route-selection screen, not a rendering run. No model weights or third
 
 ### V4.2.6 decision
 Do not spend production effort on non-commercial MusePose/MimicMotion weights or non-commercial AMASS/BEAT/Trinity data. For production, evaluate a rights-cleared custom Alex/Emma 3D avatar with either owned motion capture or a commercially permitted motion library (Mixamo is a candidate subject to current terms), plus separately controlled hand/finger poses and cloth deformation. BEAT may be used only for isolated non-commercial retargeting research if needed. No 60-second render until the avatar, motion source, identity and clothing pass visual and rights review.
+
+
+## V4.2.6 synthetic 3D kinematic rig feasibility (2026-12-18)
+
+CI run 50224273504 — Success. HEAD at run: 8076cc1a9336cc6863b5c99d5b4b30ce6b467d8a. Artifact: 17194951769 (podcast-v4-2-6-synthetic-3d-rig-internal, 127,580 bytes, expires 2027-01-17).
+
+Added:
+- podcast-v4/synthetic_rig.py: deterministic Y-up, right-handed metre coordinate synthetic shoulder/elbow/wrist/21-point hand trajectory generator.
+- podcast-v4/test_synthetic_rig.py: fixed bone length, left/right side, smooth rest-to-rest, 21-point hand topology and no-auto-approval tests.
+- .github/workflows/podcast-v4-synthetic-rig.yml: bounded CPU-only CI and derived trajectory artifact.
+
+Coverage:
+- 91 frames, 30 FPS, 3.0 seconds for each side.
+- Both left and right arms plus 21 hand landmarks / 20 hand bones per frame.
+- Maximum arm length error: 1.6653345369377348e-16 m.
+- Maximum hand bone length error: 1.8735013540549517e-16 m.
+- Maximum frame-to-frame hand joint step: 0.010872434089467954 m (left), 0.010867019384675932 m (right).
+- Start/end pose error: 6.491585056718107e-34 m.
+- Elbow internal angle range: 120–162 degrees.
+- All finite-value, fixed-length, rest-to-rest and continuity checks passed for both sides.
+
+The first run 50224192357 failed due to a test fixture unpacking error, not a rig invariant failure. Corrected the test to unpack the joint dictionary and reran as 50224273504; all five tests and artifact verification passed.
+
+Artifact ZIP SHA256: 61e912d4cbda51ef338d17541d9e7f49228bc4e5ecbc8228af57ee93a3a1125c.
+- report.json: e29c63938a4f47e1ce25620e39d35f99b0cdf4dc2f0e6a13566f8fb9688e2a1c
+- synthetic-left-arm-hand.json: ff010ed1a8d5d356fc50e28935564ab98b787b252fea20933fe35bb922c7a171
+- synthetic-right-arm-hand.json: bdb664d4a65974cb04016e9e3fcf9b59bfd12be20f10d1eb0ae67391059cee48
+
+This is a synthetic kinematic skeleton only. No mesh, skin weights, cloth simulation, character appearance, video, MuseTalk changes, production changes, or visual acceptance. Approved assets remain zero. Do not call this a human motion or visual realism pass.
+
+Next bounded task: add a mesh-independent 3D validation/preview layer that measures finger joint flexion, palm spread, wrist orientation and left/right anatomical consistency; then export a standard skeletal interchange format for a downstream Blender rig experiment. Do not use GESRes for production. Keep Alex/Emma identity assets and MuseTalk V1.5 untouched.
