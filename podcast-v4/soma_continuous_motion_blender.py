@@ -34,7 +34,8 @@ report={"frames":len(frames),"fps":d["fps"],"duration_seconds":len(frames)/d["fp
  "mesh_vertices":len(base),"motion_joint":d["pose_joint"],
  "representation":"SOMA per-frame vertex mesh cache via shape keys; not a production armature",
  "visual_acceptance":False,"production_approved":False,
- "preview_image":"motion-preview-frame-011.png",\n "note":"Preview is a technical deformation visualization. Do not interpret as a complete dressed human or realistic body-motion result."}
+ "preview_image":"motion-preview-frame-011.png",
+ "note":"Preview is a technical deformation visualization. Do not interpret as a complete dressed human or realistic body-motion result."}
 (root/"continuous-motion-report.json").write_text(json.dumps(report,indent=2)+"\n")
 bpy.ops.wm.save_as_mainfile(filepath=str(root/"continuous-motion-preview.blend"))
 print(json.dumps(report,indent=2))
