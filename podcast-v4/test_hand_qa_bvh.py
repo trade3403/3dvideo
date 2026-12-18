@@ -58,7 +58,10 @@ class HandQABvhTests(unittest.TestCase):
             data = lines[data_start:]
             self.assertEqual(len(data), 91)
             self.assertTrue(all(len(row.split()) == 72 for row in data))
-            self.assertTrue(np.isfinite(np.asarray([[float(x) for x in row.split()] for row in data])).all())
+            numeric = np.asarray([[float(x) for x in row.split()] for row in data])
+            self.assertTrue(np.isfinite(numeric).all())
+            # The first BVH sample is the bind pose: only root translation is nonzero.
+            np.testing.assert_allclose(numeric[0, 3:], 0.0, atol=1e-7)
 
     def test_bvh_euler_conversion_is_finite_for_proper_rotations(self):
         angle = np.deg2rad([15., -20., 35.])
