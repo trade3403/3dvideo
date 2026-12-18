@@ -105,11 +105,14 @@ def main():
     scene.render.fps = 30
     scene.frame_start = 1
     scene.frame_end = 91
+    # Compare bind geometry in the armature's actual rest pose, then enable BVH animation.
+    armature.data.pose_position = "REST"
     scene.frame_set(1)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     rest_a = world_vertices(mesh)
     rest_b = world_vertices(mesh, depsgraph)
     rest_error = max((a - b).length for a, b in zip(rest_a, rest_b))
+    armature.data.pose_position = "POSE"
     scene.frame_set(46)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     mid = world_vertices(mesh, depsgraph)
