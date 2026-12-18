@@ -1,0 +1,47 @@
+name: Podcast V4.2.7-L SOMA pose delta coordinate audit
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_pose_delta_audit.py"
+      - ".github/workflows/podcast-v4-2-7l-pose-delta.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pose-delta-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Derive pose deltas and coordinate diagnostics
+        run: python podcast-v4/soma_pose_delta_audit.py
+      - name: Validate target mapping and finite matrices
+        run: |
+          python - <<'PY'
+          import json, math
+          d=json.load(open("soma-pose-delta-audit/pose-delta-audit.json"))
+          assert d["public_joint_count"]==78 and d["target_joint_count"]==110
+          assert d["target_to_public_mapping_valid"]
+          assert len(d["samples"])==3
+          assert all(math.isfinite(x) for s in d["samples"] for m in s["transforms"] for row in m for x in row)
+          print({"public":d["public_joint_count"],"target":d["target_joint_count"],
+                 "uniform_scale":d["neutral_translation_best_uniform_scale"],
+                 "translation_rms":d["neutral_translation_rms_after_scale"]})
+          PY
+      - name: Upload pose delta audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-l-pose-delta-audit
+          path: soma-pose-delta-audit/
+          if-no-files-found: warn
+          retention-days: 30
