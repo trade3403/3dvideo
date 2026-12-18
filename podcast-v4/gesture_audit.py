@@ -243,6 +243,16 @@ def notebook_evidence(root_items):
     result["horizontal_flip_state"] = "flip_call_found" if result["horizontal_flip_calls"] else "no_flip_call_found_in_inspected_lines"
     return result
 
+def normalize_handedness(value):
+    side = re.sub(r"[^a-z]", "", str(value or "").strip().lower())
+    if side in {"l", "lh", "left", "lefthand"}:
+        return "left"
+    if side in {"r", "rh", "right", "righthand"}:
+        return "right"
+    if side in {"both", "bothhands", "bilateral"}:
+        return "both"
+    return None
+
 def metadata_for_candidate(rows_by_annotation, candidate):
     ann = int(candidate["annotation_number"])
     rows = rows_by_annotation.get(ann, [])
@@ -251,15 +261,19 @@ def metadata_for_candidate(rows_by_annotation, candidate):
         if len(exact) == 1:
             rows = exact
     if len(rows) != 1:
-        return {"match_count": len(rows), "fields": {}, "handedness_match": None, "video_license_status": "unresolved"}
+        return {"match_count": len(rows), "fields": {}, "handedness_match": None,
+                "handedness_status": "missing_or_ambiguous", "video_license_status": "unresolved"}
     row = rows[0]
     fields = {name: str(row.get(name, "")).strip() for name in METADATA_FIELDS if row.get(name) not in (None, "")}
-    side_value = str(row.get("handedness", "")).strip().lower()
-    annotated_side = "left" if "left" in side_value or side_value in {"l", "lhs"} else (
-        "right" if "right" in side_value or side_value in {"r", "rhs"} else None
-    )
+    annotated_side = normalize_handedness(row.get("handedness"))
     candidate_side = candidate["side"]
-    handedness_match = (annotated_side == candidate_side) if annotated_side else None
+    handedness_match = (annotated_side == candidate_side) if annotated_side in {"left", "right"} else None
+    handedness_status = (
+        "match" if handedness_match is True else
+        "mismatch" if handedness_match is False else
+        "both_ambiguous" if annotated_side == "both" else
+        "missing_or_unrecognized"
+    )
     values = " ".join(fields.values()).lower()
     video_license = "unresolved"
     for identifier, status in LICENSED_VIDEO_IDS.items():
@@ -276,6 +290,7 @@ def metadata_for_candidate(rows_by_annotation, candidate):
         "fields": fields,
         "annotated_handedness": annotated_side,
         "handedness_match": handedness_match,
+        "handedness_status": handedness_status,
         "video_license_status": video_license,
     }
 
@@ -416,7 +431,9 @@ def project_candidate(candidate, hand_map, pose_map, host, rest, aspect, frame_r
         "max_repaired_finger_step_to_frame": frames[int(repaired_where[0]) + 1] if len(keys) > 1 else frames[0],
         "isolated_reversal_repairs": repair_count,
         "max_wrist_step_shoulder_units": max_wrist_step,
+        "max_wrist_step_frame": frames[int(np.argmax(wrist_steps))],
         "max_elbow_step_shoulder_units": max_elbow_step,
+        "max_elbow_step_frame": frames[int(np.argmax(elbow_steps))],
         "max_wrist_excursion_shoulder_units": wrist_excursion,
         "max_hand_source_bone_length_cv": max_hand_length_cv,
         "max_arm_bone_length_error_px": arm_error,
@@ -612,10 +629,12 @@ def main():
     candidate_summaries = []
     all_projection_results = []
     target_rests = {host: target_rest(args.controls, host) for host in ("Alex", "Emma")}
-    global_fps_verified = any(name.lower() in {x.lower() for x in metadata_columns}
-                               for name in ("fps", "frame_rate", "framerate"))
-    global_aspect_verified = all(name.lower() in {x.lower() for x in metadata_columns}
-                                 for name in ("width", "height"))
+    metadata_fields_lower = {str(x).strip().lower() for x in metadata_columns}
+    fps_columns = sorted(x for x in metadata_fields_lower if re.search(r"(fps|frame.?rate)", x))
+    width_columns = sorted(x for x in metadata_fields_lower if re.search(r"(video|frame|source).*width|width.*(video|frame|source|px)", x))
+    height_columns = sorted(x for x in metadata_fields_lower if re.search(r"(video|frame|source).*height|height.*(video|frame|source|px)", x))
+    global_fps_verified = bool(fps_columns)
+    global_aspect_verified = bool(width_columns and height_columns)
 
     for candidate in candidates:
         ann = int(candidate["annotation_number"])
@@ -651,7 +670,9 @@ def main():
             quality_flags.append("wrist_excursion_ge_1_shoulder_width")
         if repair_count:
             quality_flags.append("isolated_reversal_repair_applied_in_diagnostic_only")
-        if meta.get("handedness_match") is not True:
+        if meta.get("handedness_match") is False:
+            quality_flags.append("source_handedness_mismatch")
+        elif meta.get("handedness_match") is not True:
             quality_flags.append("source_handedness_not_confirmed")
         if not global_fps_verified:
             quality_flags.append("source_fps_unverified")
@@ -659,6 +680,9 @@ def main():
             quality_flags.append("source_aspect_unverified")
         if meta.get("video_license_status") != "public_domain":
             quality_flags.append("source_video_rights_not_cleared_for_asset_use")
+        worst_raw = max(per_candidate, key=lambda x: x["max_raw_finger_direction_step_deg"])
+        worst_repaired = max(per_candidate, key=lambda x: x["max_repaired_finger_direction_step_deg"])
+        worst_wrist = max(per_candidate, key=lambda x: x["max_wrist_step_shoulder_units"])
         candidate_summaries.append({
             "video_index": candidate["video_index"],
             "annotation_number": candidate["annotation_number"],
@@ -670,10 +694,19 @@ def main():
             "metadata_fields": meta.get("fields", {}),
             "annotated_handedness": meta.get("annotated_handedness"),
             "handedness_match": meta.get("handedness_match"),
+            "handedness_status": meta.get("handedness_status", "missing_or_ambiguous"),
             "source_video_license_status": meta.get("video_license_status", "unresolved"),
             "max_raw_finger_direction_step_deg": max_raw,
+            "worst_raw_finger_bone": worst_raw["max_raw_finger_bone"],
+            "worst_raw_finger_frame": worst_raw["max_raw_finger_step_to_frame"],
+            "worst_raw_finger_aspect": worst_raw["aspect_assumption"],
             "max_repaired_finger_direction_step_deg": max_repaired,
+            "worst_repaired_finger_bone": worst_repaired["max_repaired_finger_bone"],
+            "worst_repaired_finger_frame": worst_repaired["max_repaired_finger_step_to_frame"],
             "max_wrist_step_shoulder_units": max_wrist_step,
+            "max_wrist_step_frame": worst_wrist["max_wrist_step_frame"],
+            "max_wrist_step_host": worst_wrist["host"],
+            "max_wrist_step_aspect": worst_wrist["aspect_assumption"],
             "max_wrist_excursion_shoulder_units": max_wrist_excursion,
             "max_elbow_step_shoulder_units": max_elbow_step,
             "isolated_reversal_repairs_per_projection_max": repair_count,
@@ -686,20 +719,26 @@ def main():
         })
 
     # Metadata can verify source fps/aspect only if the source row contains actual values.
-    metadata_numeric_fields = {str(x).strip().lower() for x in metadata_columns}
+    handedness_counts = Counter(x["handedness_status"] for x in candidate_summaries)
+    coordinate_excerpts = code_evidence.get("coordinate_excerpts", [])
+    normalized_landmark_detected = any("NormalizedLandmark" in x["line"] for x in coordinate_excerpts)
+    fps_excerpts = [x for x in coordinate_excerpts if "fps" in x["line"].lower() or "cap_prop_fps" in x["line"].lower()]
     coordinate_evidence = {
         "source_notebooks": code_evidence,
         "tracking_coordinate_policy": projection.get("coordinate_policy"),
-        "x_y_metric_units_verified": False,
-        "z_metric_depth_verified": False,
+        "mediapipe_normalized_landmark_serialization_detected": normalized_landmark_detected,
+        "x_y_are_normalized_image_coordinates": normalized_landmark_detected,
+        "z_is_metric_depth": False,
+        "z_reference_origin_verified": False,
+        "fps_handling_code_excerpts": fps_excerpts,
         "source_fps_verified_from_metadata": global_fps_verified,
         "source_aspect_verified_from_metadata": global_aspect_verified,
         "left_right_mapping_verified": False,
-        "note": "No source video was downloaded. A notebook flip call or absence of one is not sufficient by itself to establish camera mirroring or anatomical left/right.",
-        "metadata_columns_with_dimensions_or_rate": sorted(
-            x for x in metadata_numeric_fields
-            if any(term in x for term in ("fps", "frame", "width", "height", "aspect"))
-        ),
+        "left_right_mapping_status": "mismatch_detected" if handedness_counts.get("mismatch", 0) else "unverified",
+        "handedness_crosscheck_counts": dict(handedness_counts),
+        "note": "No source video was downloaded. The pose notebook contains an FPS fallback of 30 when capture FPS is unavailable; the hand notebook reads capture FPS. Neither actual per-source FPS nor source width/height is persisted in the metadata used here. No flip call was found in the inspected notebooks, but that alone does not prove anatomical left/right mapping.",
+        "metadata_columns_with_dimensions_or_rate": sorted(set(fps_columns + width_columns + height_columns)),
+        "generic_height_column_excluded": "height is a gesture annotation attribute, not verified source-video height",
     }
     annotation_license = {
         "files": exact_license_results,
@@ -771,6 +810,7 @@ def main():
         "source_fps_verified": global_fps_verified,
         "source_aspect_verified": global_aspect_verified,
         "left_right_mapping_verified": False,
+        "handedness_crosscheck": dict(handedness_counts),
         "tracking_file_license_verified": False,
         "metric_3d_reconstruction": False,
         "real_video_downloaded": False,
