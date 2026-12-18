@@ -227,3 +227,18 @@ Correction committed as 2a711ce5e706e0b4559f9ae541caaa68d59977d: add a synthetic
 - This validates the render pipeline only. Diagnostic images have not been accepted as realistic anatomy or character assets. Synthetic geometry remains unapproved; no identity/production use.
 
 Next gate: inspect the six rendered frames and improve the synthetic proxy's anatomy/deformation before any Alex/Emma source integration. Do not use unauthorized third-party footage or treat geometry CI as visual acceptance.
+
+
+## V4.2.6-F visual audit: FAIL (2026-12-18)
+
+Artifact 17200915246 from CI run 50238045111 was downloaded and all six 640x640 diagnostic frames (left/right at frames 1, 46 and 91) were visually inspected. The render pipeline passed, but visual acceptance failed:
+- Upper-arm sleeve proxy is a capped cylinder without garment construction.
+- Forearm/wrist transitions are abrupt and read as separate rigid segments.
+- Elbow contour is blunt.
+- Palm is over-rounded/blob-like; the palm bridge solved topology but not anatomy.
+- Digits overlap/merge and have poor visual separation and proportions.
+- Three samples per side are insufficient to establish full-sequence temporal stability.
+
+Detailed findings and SHA256 hashes are in podcast-v4/V4.2.6-F_VISUAL_AUDIT.md. Keep the current mesh as a diagnostic fixture only; do not approve it as an Alex/Emma asset.
+
+Next: assess a licensed controllable high-resolution body/hand mesh or pose-conditioned reconstruction route, then define anatomy-aware surface and full-sequence visual/temporal tests. Check licenses before any external assets. No real-person video or podcast was generated; production environment and MuseTalk V1.5 remain unchanged.
