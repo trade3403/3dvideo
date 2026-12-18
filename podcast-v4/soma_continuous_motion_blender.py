@@ -24,8 +24,6 @@ bpy.ops.object.camera_add(location=(2.2,-3.0,1.4),rotation=(math.radians(70),0,m
 scene.camera=bpy.context.object
 bpy.ops.object.light_add(type="AREA",location=(0,-2,2));bpy.context.object.data.energy=900
 scene.render.resolution_x=960;scene.render.resolution_y=540;scene.render.resolution_percentage=100
-scene.render.image_settings.file_format="FFMPEG";scene.render.ffmpeg.format="MPEG4"
-scene.render.filepath=str(root/"left-arm-motion-preview.mp4")
 scene.frame_set(11)
 scene.render.image_settings.file_format="PNG"
 scene.render.filepath=str(root/"motion-preview-frame-011.png")
