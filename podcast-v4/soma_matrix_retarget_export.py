@@ -31,7 +31,7 @@ data={
     "weights":layer.skinning_weights.detach().cpu().tolist(),
     "frames":frames,
 }
-(out/"matrix-retarget-data.json").write_text(json.dumps(data,separators=(",",":"))+"\\n")
+(out/"matrix-retarget-data.json").write_text(json.dumps(data,separators=(",",":"))+"\n")
 print(json.dumps({
     "public_joints":len(public_names),
     "target_joints":len(data["target_names"]),
