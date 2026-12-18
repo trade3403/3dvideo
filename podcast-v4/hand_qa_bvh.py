@@ -189,8 +189,10 @@ def bvh_document(side):
         if parent is None:
             idx = next(k for k, v in JOINT_NAMES.items() if v == name)
             parent = "Wrist" if PARENTS[idx] == 0 else JOINT_NAMES[PARENTS[idx]]
+        # BVH offsets are expressed in the parent's bind coordinate frame.
+        # The bind-relative channel rotations below are identity at frame zero.
         delta = first_points[name] - first_points[parent]
-        offsets[name] = first_orients[parent].T @ delta
+        offsets[name] = delta
 
     lines = ["HIERARCHY"]
 
@@ -214,20 +216,24 @@ def bvh_document(side):
 
     emit("Shoulder", 0)
     lines.extend(["MOTION", f"Frames: {FRAME_COUNT}", f"Frame Time: {1.0 / FPS:.9f}"])
+    bind_delta = {name: first_orients[name] @ first_orients[name].T for name in names}
+    # Every joint's bind-relative global delta is identity at the first frame.
     for points, orientations, _ in samples:
         values = list(points["Shoulder"])
+        current_delta = {
+            name: orientations[name] @ first_orients[name].T for name in names
+        }
         for name in names:
-            parent = None
             if name == "Shoulder":
-                local = orientations[name]
+                local = current_delta[name]
             elif name == "Elbow":
-                local = orientations["Shoulder"].T @ orientations[name]
+                local = current_delta["Shoulder"].T @ current_delta[name]
             elif name == "Wrist":
-                local = orientations["Elbow"].T @ orientations[name]
+                local = current_delta["Elbow"].T @ current_delta[name]
             else:
                 idx = next(k for k, v in JOINT_NAMES.items() if v == name)
                 parent = "Wrist" if PARENTS[idx] == 0 else JOINT_NAMES[PARENTS[idx]]
-                local = orientations[parent].T @ orientations[name]
+                local = current_delta[parent].T @ current_delta[name]
             values.extend(rotation_zxy_euler(local).tolist())
         if not np.isfinite(values).all():
             raise ValueError("Non-finite BVH channel value")
