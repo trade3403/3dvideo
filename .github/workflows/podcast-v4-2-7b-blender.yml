@@ -1,0 +1,57 @@
+name: Podcast V4.2.7-B SOMA to Blender interchange
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_blender_interchange.py"
+      - ".github/workflows/podcast-v4-2-7b-blender.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  interchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch and SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6" numpy
+      - name: Export native SOMA meshes and skeletons
+        run: python podcast-v4/soma_blender_interchange.py
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+      - name: Import interchange files and validate topology in Blender
+        run: |
+          set -euo pipefail
+          blender --background --factory-startup --python-exit-code 1 --python-expr '
+          import bpy,json,pathlib
+          root=pathlib.Path("soma-interchange")
+          for name in ("body-neutral.obj","left-hand-neutral.obj","right-hand-neutral.obj"):
+              bpy.ops.wm.read_factory_settings(use_empty=True)
+              bpy.ops.wm.obj_import(filepath=str(root/name))
+              meshes=[o for o in bpy.context.scene.objects if o.type=="MESH"]
+              assert meshes,name+" imported no mesh"
+              m=meshes[0].data
+              assert len(m.vertices)>100 and len(m.polygons)>100,name+" topology missing"
+              print("BLENDER_IMPORT_OK",name,len(m.vertices),len(m.polygons))
+          for name in ("body-skeleton.json","left-hand-skeleton.json","right-hand-skeleton.json"):
+              d=json.loads((root/name).read_text())
+              assert len(d["joint_positions_m"]) in (25,77),name
+              print("SKELETON_JSON_OK",name,len(d["joint_positions_m"]))
+          '
+      - name: Upload interchange evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-b-soma-blender-interchange
+          path: soma-interchange/
+          if-no-files-found: warn
+          retention-days: 30
