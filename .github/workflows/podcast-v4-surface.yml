@@ -5,7 +5,8 @@ on:
     branches:
       - experiment/podcast-musetalk-v15
     paths:
-      - podcast-v4/blender_surface_build.py\n      - podcast-v4/blender_surface_render.py
+      - podcast-v4/blender_surface_build.py
+      - podcast-v4/blender_surface_render.py
       - podcast-v4/blender_scene_smoke.py
       - podcast-v4/skinned_mesh.py
       - podcast-v4/hand_qa_bvh.py
@@ -90,7 +91,8 @@ jobs:
         with:
           name: podcast-v4-2-6-e-continuous-surface-internal
           path: |
-            surface-scenes/\n            surface-renders/
+            surface-scenes/
+            surface-renders/
             hand-qa-bvh/
           retention-days: 30
           if-no-files-found: error
