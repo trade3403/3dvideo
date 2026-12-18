@@ -61,12 +61,12 @@ jobs:
           set -euo pipefail
           mkdir -p blender-scenes
           for side in left right; do
-            blender --background --factory-startup \
+            blender --background --factory-startup --python-exit-code 1 \
               --python podcast-v4/blender_scene_smoke.py -- \
-              --mesh "skinned-mesh/synthetic-\${side}-rest.obj" \
-              --weights "skinned-mesh/synthetic-\${side}-weights.json" \
-              --bvh "hand-qa-bvh/synthetic-\${side}-arm-hand.bvh" \
-              --out "blender-scenes/synthetic-\${side}-skinning.blend"
+              --mesh "skinned-mesh/synthetic-${side}-rest.obj" \
+              --weights "skinned-mesh/synthetic-${side}-weights.json" \
+              --bvh "hand-qa-bvh/synthetic-${side}-arm-hand.bvh" \
+              --out "blender-scenes/synthetic-${side}-skinning.blend"
           done
 
       - name: Verify Blender scenes were created
