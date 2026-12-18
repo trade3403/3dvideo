@@ -28,7 +28,7 @@ def unit(v):
     v = np.asarray(v, dtype=np.float64)
     n = float(np.linalg.norm(v))
     if not np.isfinite(n) or n < 1e-10:
-        raise ValueError("Cannot normalize degenerate vector")
+        raise ValueError(f"Cannot normalize degenerate vector: {v.tolist()}")
     return v / n
 
 
