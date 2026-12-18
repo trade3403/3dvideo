@@ -1,0 +1,41 @@
+name: Podcast V4.2.7-E SOMA Blender armature and skinning POC
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_rig_poc_export.py"
+      - "podcast-v4/soma_rig_poc_blender.py"
+      - ".github/workflows/podcast-v4-2-7e-rig.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rig-poc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install SOMA-X CPU runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6" numpy
+      - name: Export native mesh, weights and bind transforms
+        run: python podcast-v4/soma_rig_poc_export.py
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+      - name: Build armature, bind weights and run deformation test
+        run: blender --background --factory-startup --python-exit-code 1 --python podcast-v4/soma_rig_poc_blender.py
+      - name: Upload rig POC evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-e-blender-rig-poc
+          path: soma-rig-poc/
+          if-no-files-found: warn
+          retention-days: 30
