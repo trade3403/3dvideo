@@ -1,0 +1,53 @@
+name: Podcast V4.2.7-Q direct SOMA skinning in Blender
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_direct_skinning_export.py"
+      - "podcast-v4/soma_direct_skinning_blender.py"
+      - ".github/workflows/podcast-v4-2-7q-direct-skinning.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  direct-skinning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU SOMA-X
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - name: Export reference geometry and transforms
+        run: python podcast-v4/soma_direct_skinning_export.py
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+      - name: Verify direct weighted skinning in Blender
+        run: blender --background --factory-startup --python-exit-code 1 --python podcast-v4/soma_direct_skinning_blender.py
+      - name: Enforce numerical agreement
+        run: |
+          python - <<'PY'
+          import json
+          d=json.load(open("soma-direct-skinning/direct-skinning-blender-report.json"))
+          assert len(d["frames"])==3
+          for f in d["frames"]:
+            assert f["rms"] < 0.002, f
+            assert f["p99"] < 0.005, f
+            assert f["max"] < 0.02, f
+          print(d["frames"])
+          PY
+      - name: Upload Blender verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-2-7-q-direct-skinning
+          path: soma-direct-skinning/
+          if-no-files-found: warn
+          retention-days: 30
