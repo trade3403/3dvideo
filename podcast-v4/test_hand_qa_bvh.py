@@ -17,7 +17,9 @@ class HandQABvhTests(unittest.TestCase):
             rows, metrics = inspect_sequence(side)
             self.assertEqual(len(rows), 91)
             self.assertTrue(metrics["finger_flexion_motion_detected"])
+            self.assertGreater(metrics["finger_flexion_max_deg"], 10.0)
             self.assertTrue(metrics["palm_spread_in_range"])
+            self.assertLess(metrics["palm_spread_max_deg"], 60.0)
             self.assertTrue(metrics["wrist_orientation_is_orthonormal"])
             self.assertTrue(np.isfinite([
                 metrics["finger_flexion_min_deg"],
