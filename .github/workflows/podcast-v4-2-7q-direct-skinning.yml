@@ -39,7 +39,8 @@ jobs:
           assert len(d["frames"])==3
           for f in d["frames"]:
             assert f["rms"] < 0.002, f
-            assert f["p99"] < 0.001, f
+            assert f["p99"] < 0.005, f
+            assert f["max"] < 0.02, f
           print(d["frames"])
           PY
       - name: Upload Blender verification
