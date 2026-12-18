@@ -208,3 +208,10 @@ Started V4.2.6-E on branch experiment/podcast-musetalk-v15:
 CI history: initial E run 50227945012 failed before the current corrections because its shell side path was malformed. Intermediate stale runs were cancelled. Current HEAD f7da5526bdc58df1215acaa730c48e493652d75c; current E run 50228105381 is in progress. No E success is claimed yet.
 
 Scope remains synthetic geometry only. The sleeve is a geometric proxy, not a cloth simulation or realistic garment. Visual acceptance remains false; approved assets remain zero; no Alex/Emma identity assets, source videos, MuseTalk V1.5, or production files were changed.
+
+
+### V4.2.6-E CI failure diagnosis and correction
+
+Run 50228105381 passed all Python suites, BVH generation and Blender installation, then failed the Blender surface build: the generated voxel-remeshed surface had 2 connected components. The failure is a geometry continuity invariant, not a Python or BVH import failure. Root cause: finger/metacarpal branches were not all joined into one palm volume at the selected voxel resolution.
+
+Correction committed as 2a711ce5e706e0b4559f9ae541caaa68d59977d: add a synthetic palm pad centered at the imported wrist to bridge the five metacarpal branches before voxel union. It remains explicitly synthetic geometry. Re-run CI and require one connected component, zero non-manifold edges, normalized two-bone weights and actual animated deformation on both sides before accepting E. No later stage starts until E passes.
