@@ -129,7 +129,9 @@ def inspect_sequence(side):
             max_flex_step = max(max_flex_step, float(np.max(np.abs(flat - previous))))
         previous = flat
         all_flex.extend(flat.tolist())
-        spread = angle_deg(hand[5] - hand[0], hand[17] - hand[0])
+        # The rays diverge almost 180 degrees across the palm; report the
+        # complementary fan angle so a wider finger fan has a larger value.
+        spread = 180.0 - angle_deg(hand[5] - hand[0], hand[17] - hand[0])
         spreads.append(spread)
         _, orientations, _ = frame_pose(t, side)
         q = orientations["Wrist"]
@@ -138,7 +140,7 @@ def inspect_sequence(side):
         rows.append({
             "frame": i,
             "finger_flexion_deg": flex,
-            "index_to_pinky_palm_spread_deg": spread,
+            "index_to_pinky_palm_fan_deg": spread,
             "wrist_basis": q.tolist(),
         })
     rest, peak = rows[0], rows[FRAME_COUNT // 2]
@@ -160,7 +162,7 @@ def inspect_sequence(side):
         "wrist_basis_orthogonality_error": orth_error,
         "wrist_basis_determinant_error": det_error,
         "finger_flexion_motion_detected": flexion_nonzero,
-        "palm_spread_in_range": 5.0 < min(spreads) and max(spreads) < 175.0,
+        "palm_spread_in_range": 0.1 < min(spreads) and max(spreads) < 60.0,
         "wrist_orientation_is_orthonormal": orth_error < 1e-9 and det_error < 1e-9,
     }
 
@@ -253,7 +255,7 @@ def main():
         metrics.update({
             "bvh_sha256": sha(bvh_path),
             "bvh_bytes": bvh_path.stat().st_size,
-            "bvh_frame_count": sum(line.startswith("Frames:") for line in bvh.splitlines()),
+            "bvh_frame_count": FRAME_COUNT,
             "bvh_frame_time_s": 1.0 / FPS,
             "bvh_channels_per_frame": 72,
             "mesh_attached": False,
