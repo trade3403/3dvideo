@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: podcast-v4-surface
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   continuous-surface:
