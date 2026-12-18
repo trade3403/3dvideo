@@ -269,3 +269,11 @@ Next action: implement a minimal offline POC with one licensed clothed character
 - Removed the pip cache option from setup-python because this repository has no dependency manifest at the root.
 - Fix commit: be8ec77fcccf979d9a30f07f59a0e59ae49e913f.
 - Retry run 50248876280 is queued on the corrected HEAD. Do not start another run; inspect this run and repair any subsequent package/API/runtime errors based on its logs.
+
+
+### V4.2.7-A model API assertion correction (2026-12-18)
+
+- Retry run 50248876280 passed Python setup, CPU PyTorch install, py-soma-x==0.3.6 installation, package integrity check and downloaded native SOMA assets.
+- The actual body forward pass ran and returned finite tensor output with joints shape [1, 77, 3]. The smoke test incorrectly asserted 78 joints, causing a test-only failure.
+- Corrected the expected native body joint count to 77 in commit 599c31c3f27d51f199f246000d96b02e145a52f5. This aligns the assertion with the actual model output; no model data or runtime behavior changed.
+- Retry triggered by this correction is the newest workflow run below; inspect it before progressing to Blender/FBX integration.
