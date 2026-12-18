@@ -115,3 +115,18 @@ Final artifact ZIP SHA256: d8659e69024b5fa6f544c0e4e9726cabac657f48c7b33cc3abf56
 V4.2.5 engineering audit is complete, but no motion driver or human asset is approved. No human video or skeleton video was rendered; no LAN deployment; no MuseTalk V1.5 changes; no production changes. podcast-v4/body-asset-library.json still has zero accepted assets. The archived V3 Alex/Emma stills remain review-required; identity, half-body, studio-continuity and rights flags are not approved.
 
 Do not proceed to a human render using these GESRes segments. Next is a bounded V4.2.6 feasibility gate: resolve source handedness and video timing/aspect where permitted, identify a rights-cleared motion source with calibrated 3D or a suitable owned synthetic/mocap driver, and evaluate a controllable pose-conditioned renderer against rights-cleared full-upper-body Alex/Emma references. Preserve MuseTalk V1.5 and all production paths.
+
+
+## V4.2.6 renderer and motion-source feasibility screen (2026-12-18)
+
+This is a route-selection screen, not a rendering run. No model weights or third-party motion data were downloaded.
+
+- MusePose is technically relevant because it is pose-driven image-to-video. Its code is MIT, but its trained weights and test data are restricted to non-commercial research. The authors also document face/complex-clothing detail inconsistency and complex-background flicker. It is not approved for a commercial final pipeline.
+- MimicMotion is also pose-guided, but its published model-weight license restricts use to academic, research and education and expressly excludes commercial or production use. It is not approved for the final pipeline.
+- AMASS offers SMPL-family motion data but its official license is for non-commercial scientific research, education or non-commercial artistic projects only.
+- BEAT is a stronger research-only motion reference than GESRes: optical mocap with 75-joint body motion, hand/body modalities, audio/text and 16-camera capture; its motion data is CC BY-NC 4.0 and not cleared for commercial production.
+- Trinity Speech-Gesture is also restricted to non-commercial research and prohibits commercial use and third-party distribution.
+- Adobe's Mixamo FAQ states that its characters and animations may be used royalty-free in commercial films and other projects. Its auto-rigger is limited to biped humanoids and requires a clean, neutral, connected mesh; large clothing/hair/props may interfere. The FAQ is dated 2021, so re-check current terms before adoption. Mixamo is only a candidate motion source, not a complete finger, sleeve, face-identity or photorealistic solution.
+
+### V4.2.6 decision
+Do not spend production effort on non-commercial MusePose/MimicMotion weights or non-commercial AMASS/BEAT/Trinity data. For production, evaluate a rights-cleared custom Alex/Emma 3D avatar with either owned motion capture or a commercially permitted motion library (Mixamo is a candidate subject to current terms), plus separately controlled hand/finger poses and cloth deformation. BEAT may be used only for isolated non-commercial retargeting research if needed. No 60-second render until the avatar, motion source, identity and clothing pass visual and rights review.
