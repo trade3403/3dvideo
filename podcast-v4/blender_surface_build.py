@@ -176,7 +176,7 @@ def distance_to_segment(point, start, end):
     return (point - (start + t * segment)).length
 
 
-def bind_weights(mesh_obj, bones):
+def bind_weights(mesh_obj, armature, bones):
     groups = {bone.name: mesh_obj.vertex_groups.new(name=bone.name) for bone in bones}
     segments = [(b.name, b.head_local.copy(), b.tail_local.copy()) for b in bones]
     max_sum_error = 0.0
@@ -196,9 +196,7 @@ def bind_weights(mesh_obj, bones):
         for (_, name), weight in zip(distances, weights):
             groups[name].add([vertex.index], weight, "REPLACE")
     modifier = mesh_obj.modifiers.new("SyntheticArmatureDeform", "ARMATURE")
-    modifier.object = bpy.context.scene.objects.get("Armature") or next(
-        obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE"
-    )
+    modifier.object = armature
     return {
         "weight_sum_max_error": max_sum_error,
         "minimum_influence_weight": min_weight,
@@ -230,9 +228,7 @@ def main():
         for key in polygon.edge_keys:
             incidence[edge_map[tuple(sorted(key))]] += 1
     non_manifold = sum(1 for n in incidence if n != 2)
-    weights = bind_weights(surface, bones)
-    # The armature is set explicitly to avoid relying on its imported object name.
-    surface.modifiers["SyntheticArmatureDeform"].object = armature
+    weights = bind_weights(surface, armature, bones)
 
     scene = bpy.context.scene
     scene.render.fps = 30
