@@ -1,0 +1,94 @@
+name: Podcast V4.2.5 gesture continuity audit
+
+on:
+  push:
+    branches:
+      - experiment/podcast-musetalk-v15
+    paths:
+      - .github/workflows/podcast-v4-gesture-audit.yml
+      - podcast-v4/gesture_audit.py
+      - podcast-v4/test_gesture_audit.py
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: podcast-v4-gesture-continuity-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pinned numerical dependency
+        run: |
+          python -m pip install --disable-pip-version-check numpy==1.26.4
+
+      - name: Download V4.2.2 validated source report
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: trade3403/3dvideo
+          run-id: 50068637522
+          name: podcast-v4-gesture-validation-internal
+          path: validated
+
+      - name: Download fixed Alex and Emma target calibration
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: trade3403/3dvideo
+          run-id: 50053727502
+          name: podcast-v4-motion-intake-calibration-internal
+          path: controls
+
+      - name: Download V4.2.3 screened candidate report
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: trade3403/3dvideo
+          run-id: 50205815213
+          name: podcast-v4-gesture-retarget-internal
+          path: screened
+
+      - name: Download V4.2.4 recorded projection report
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: trade3403/3dvideo
+          run-id: 50208100215
+          name: podcast-v4-recorded-projection-internal
+          path: projection
+
+      - name: Test angle, continuity repair, and fixed-length invariants
+        run: |
+          python -m py_compile podcast-v4/gesture_audit.py
+          python -m unittest discover -s podcast-v4 -p 'test_gesture_audit.py' -v
+
+      - name: Audit all ten recorded actions frame by frame
+        run: |
+          python -u podcast-v4/gesture_audit.py \
+            --validated validated/report.json \
+            --controls controls \
+            --screened screened/report.json \
+            --projection projection/report.json \
+            --out gesture-audit
+
+      - name: Upload derived audit metrics only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-gesture-audit-internal
+          path: gesture-audit/
+          retention-days: 30
+          if-no-files-found: warn
