@@ -17,12 +17,8 @@ for f in frames[1:]:
  key.keyframe_insert(data_path="value",frame=1)
  key.value=1.0
  key.keyframe_insert(data_path="value",frame=f["frame"])
-# Linear interpolation and one-hot-like transitions create temporal mesh states;
-# a mesh cache is used intentionally, not misrepresented as a bone rig.
-for key in obj.data.shape_keys.key_blocks:
- if key.name=="Basis":continue
- for fc in key.id_data.animation_data.action.fcurves if key.id_data.animation_data else []:
-  for kp in fc.keyframe_points:kp.interpolation="LINEAR"
+# Shape keys are retained as per-frame geometry states. Avoid Blender-version-specific
+# Action.fcurves access; the animation is a mesh-cache preview, not a bone rig.
 # Create a camera and basic lighting for a reproducible preview render.
 bpy.ops.object.camera_add(location=(2.2,-3.0,1.4),rotation=(math.radians(70),0,math.radians(35)))
 scene.camera=bpy.context.object
@@ -30,12 +26,15 @@ bpy.ops.object.light_add(type="AREA",location=(0,-2,2));bpy.context.object.data.
 scene.render.resolution_x=960;scene.render.resolution_y=540;scene.render.resolution_percentage=100
 scene.render.image_settings.file_format="FFMPEG";scene.render.ffmpeg.format="MPEG4"
 scene.render.filepath=str(root/"left-arm-motion-preview.mp4")
-scene.frame_set(1)
+scene.frame_set(11)
+scene.render.image_settings.file_format="PNG"
+scene.render.filepath=str(root/"motion-preview-frame-011.png")
+bpy.ops.render.render(write_still=True)
 report={"frames":len(frames),"fps":d["fps"],"duration_seconds":len(frames)/d["fps"],
  "mesh_vertices":len(base),"motion_joint":d["pose_joint"],
  "representation":"SOMA per-frame vertex mesh cache via shape keys; not a production armature",
  "visual_acceptance":False,"production_approved":False,
- "note":"Preview is a technical deformation visualization. Do not interpret as a complete dressed human or realistic body-motion result."}
+ "preview_image":"motion-preview-frame-011.png",\n "note":"Preview is a technical deformation visualization. Do not interpret as a complete dressed human or realistic body-motion result."}
 (root/"continuous-motion-report.json").write_text(json.dumps(report,indent=2)+"\n")
 bpy.ops.wm.save_as_mainfile(filepath=str(root/"continuous-motion-preview.blend"))
 print(json.dumps(report,indent=2))
