@@ -3,3 +3,6 @@
 CI 50432509483, commit d079a9c25c5a43e166a95eaefbaf8b64b8a59a14: audit success. Artifact 17287145579 downloaded and JSON inspected. 21 frames; worst RMS 0.0008511133, P99 0.0040086472, maximum 0.0121402834 (frame 1). Existing thresholds 0.001 / 0.005 / 0.02 all pass. Frame 11 maximum 4.5428e-8. Units not independently verified. Visual acceptance false; S lighting still pending.
 
 Next T2: reuse R artifact 50420746440, implement actual Blender Armature with rest matrices and mapped vertex groups, evaluate all 21 frames against NumPy reference and original mesh separately, preserve existing thresholds, inspect three views and MP4 before U. Do not change production or MuseTalk. No claim of armature or visual acceptance yet.
+
+## T2 success
+CL e5223e906ec28d74fdaab0541863fccac537957e; CI 50435888274 success; artifact 17288511014 downloaded and JSON inspected. 21 frames, 36108 faces. Worst Blender vs NumPy RMS 6.11e-8, P99 1.967e-7, max 3.013e-7; original RMS 0.000851113, P99 0.004008635, max 0.012140283. All gates pass. Blend present; visual acceptance false. Independent joints, not anatomical hierarchy. Next T3: render actual saved rig across 21 frames and three views; verify saved animation replay, investigate authoritative hierarchy before U. Production unchanged.
