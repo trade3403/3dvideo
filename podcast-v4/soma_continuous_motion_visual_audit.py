@@ -19,7 +19,7 @@ radius=max(dims.length*0.65,0.8)
 scene.render.resolution_x=1280;scene.render.resolution_y=720;scene.render.resolution_percentage=100
 scene.render.image_settings.file_format="PNG"
 scene.render.film_transparent=False
-scene.render.engine="BLENDER_EEVEE_NEXT"
+scene.render.engine="BLENDER_EEVEE"
 # Neutral studio material and readable lighting.
 mat=bpy.data.materials.get("Audit_Neutral_Material") or bpy.data.materials.new("Audit_Neutral_Material")
 mat.diffuse_color=(0.42,0.48,0.56,1);mat.use_nodes=True
