@@ -1,0 +1,42 @@
+name: Podcast V4.2.8 T4.7 full replay
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_full_replay.py
+      - .github/workflows/podcast-v4-2-8t4-full-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-2-8-t4-full-transform
+          run-id: 50458266720
+          github-token: ${{ github.token }}
+          path: full-transform-export
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-2-8-t4-full-armature
+          run-id: 50460728278
+          github-token: ${{ github.token }}
+          path: armature-input
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg xvfb libgl1-mesa-dri
+      - run: xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_full_replay.py
+      - run: |
+          for view in axis_y axis_x oblique; do
+            ffmpeg -v error -framerate 30 -i "armature-replay/$view-%03d.png" -c:v libx264 -pix_fmt yuv420p "armature-replay/$view.mp4"
+            test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "armature-replay/$view.mp4")" = 21
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-2-8-t4-full-replay
+          path: armature-replay/
+          if-no-files-found: error
