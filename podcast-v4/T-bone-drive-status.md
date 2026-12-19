@@ -12,3 +12,6 @@ CL fb573a6f6b208516c72c18767739117ad8239e6c; CI 50441008945 success; artifact 17
 
 ## T3 camera correction success
 CL b30bd564217135646e234155d555f8d97c4fb092; CI 50443585549 success; artifact 17290479767 downloaded. 63 PNGs, three MP4s and JSON present. Worst replay max 3.1521763e-6, original RMS 0.0008511226, P99 0.0040085874, max 0.0121402815. Contact sheet frames 1/11/21 confirms upright front, side and oblique views, visible arm movement. Camera orientation gate passes; full motion and lighting acceptance remain pending. Next T4: discover authoritative SOMA public hierarchy from installed model, validate index alignment and build parented rig without guessed anatomy. Production unchanged.
+
+## T4 probe success
+CL cd88a955e84dde20cf79e78bc03e92c3cc745599; CI 50446048633 success; artifact 17292373974 downloaded and JSON inspected. 78 public names and 78 transforms; public_joint_parent_ids agrees with procedural_transforms.source_parent_ids and skeleton_transfer.joint_parent_ids. Root self-parent sentinel 0; remaining joints topologically ordered. Target hierarchy includes 32 additional twist joints, not interchangeable with public indices. Next build 78-bone parented public rig, preserve T2 thresholds and verify saved replay. No visual acceptance or full twist implementation claimed.
