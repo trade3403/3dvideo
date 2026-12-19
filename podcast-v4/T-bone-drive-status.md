@@ -75,3 +75,6 @@ CL 8c646a492fe834ba9f5b69d187c13cda04c3606e; CI 50495237374 success; artifact 17
 
 ## U14 combined optimization success
 CL a7b024955a4cfe64b90135f1e191c75c8068e08a; CI 50497838282 success; artifact 17312789490 available. Logs: original mean 304.77049 peak 312; arm 276/276; combined_x and combined_z 258/258 all 61 frames. Wrist max shift .03823534 model units; original L/R path .12568349/.09489231, candidate .12486868/.09758151. Choose combined_x as tied candidate, U15 export full transforms and verify numerical gates; visual and collision acceptance pending. ZIP not independently inspected.
+
+## U15 selected motion export success
+CL e83928f020cba6bccba25e9c95e1324e1373e1e2; CI 50500489289 success; artifact 17314149962 available. Logs confirm 61 frames, worst RMS 1.1448042158690441e-7, P99 2.7980377126368694e-7, max 6.056547476873675e-7, corrective max .02877902053296566; wrist shift gate .039 passed. ZIP not independently inspected. U16 saved Blender rig, three-view replay, collision regression against U14 258 mean/peak; visual and collision acceptance pending.
