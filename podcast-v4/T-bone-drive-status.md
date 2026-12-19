@@ -9,3 +9,6 @@ CL e5223e906ec28d74fdaab0541863fccac537957e; CI 50435888274 success; artifact 17
 
 ## T3 success
 CL fb573a6f6b208516c72c18767739117ad8239e6c; CI 50441008945 success; artifact 17289883318 inspected. 63 PNGs, three MP4s each 640x640, 21 frames, 0.7 s; all decode without errors. Worst replay maximum 3.1521763e-6; original RMS 0.0008511226, P99 0.0040085874, maximum 0.0121402815. All numeric gates pass. Contact sheet frames 1/11/21 shows body sideways and one view looking from feet; visual acceptance remains false. Next fix camera up axis (SOMA Y-up candidate, verify against mesh bounds) and preserve rig; then authoritative hierarchy audit before U. Production unchanged.
+
+## T3 camera correction success
+CL b30bd564217135646e234155d555f8d97c4fb092; CI 50443585549 success; artifact 17290479767 downloaded. 63 PNGs, three MP4s and JSON present. Worst replay max 3.1521763e-6, original RMS 0.0008511226, P99 0.0040085874, max 0.0121402815. Contact sheet frames 1/11/21 confirms upright front, side and oblique views, visible arm movement. Camera orientation gate passes; full motion and lighting acceptance remain pending. Next T4: discover authoritative SOMA public hierarchy from installed model, validate index alignment and build parented rig without guessed anatomy. Production unchanged.
