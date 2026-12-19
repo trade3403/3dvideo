@@ -30,3 +30,6 @@ CL 6c18df5b07b142f1181047c2a40371a5caf2af82; CI 50458266720 success; artifact 17
 
 ## T4.6 full armature success
 CL db1abc52778bad5ca38c7733dd701b4739e5edf1; CI 50460728278 success; artifact 17298532679 downloaded, audit.json and blend present. 110 bones, 109 links, 21 frames. Worst RMS 3.52863057e-7, P99 6.33763697e-7, max 8.22707401e-7, independent reference max 7.62291443e-7. All gates pass after saved reload. Per-frame corrective shape keys, not arbitrary live correction. Next T4.7 render saved rig in three upright views. Visual acceptance pending.
+
+## T4.7 full replay success
+CL c2dba0c513881d2c43b1b43fd93d59f190858760; CI 50463063772 success; artifact 17299683387 downloaded. 63 PNGs, 3 MP4s, JSON. Worst reference max 7.62291443e-7, RMS 3.52863057e-7, P99 6.33763697e-7, original max 8.22707401e-7. Contact sheet confirms upright T-pose with small forearm twist; not natural conversational motion. Next U1 multi-joint smooth motion export, then full rig and render. Lighting and natural motion acceptance pending.
