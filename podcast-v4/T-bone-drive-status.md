@@ -42,3 +42,6 @@ CL 0df9fa8ee1040f8346efe70e2b26f555087f2c16; CI 50467950091 success; artifact 17
 
 ## U3 calibrated elbow export success
 CL 32dc4f99f4b873d428abde3b429eb0edb9b80921; CI 50470428578 success; artifact 17302851641 downloaded and JSON inspected. Left axis 1 sign -1 forward gain 0.18670018; right axis 1 sign +1 gain 0.18677464 (model units). Worst RMS 1.20146495e-7, P99 2.94141444e-7, max 5.04347099e-7; corrective max 0.01394481. Next U4 saved rig and three-view replay using U3 data. Visual acceptance pending.
+
+## U4 calibrated replay success
+CL bf15e433af174a06a866e012ccd84decd53fd5db; CI 50472839455 success; artifact 17303916837 inspected: 183 PNGs, 3 MP4s, blend, two audits. Worst RMS 3.09907269e-7, P99 6.08580645e-7, max 7.93128215e-7, reference max 7.02175477e-7. Contact sheet frames 1,21,31,61 confirms forward forearm flexion in side view, but hands remain low and gesture amplitude modest. Visual acceptance false. Next U5 calibrate shoulder elevation and elbow flexion jointly using native FK, with wrist position and symmetry gates.
