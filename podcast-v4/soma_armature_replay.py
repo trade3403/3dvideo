@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 root = Path("soma-continuous-motion")
 out = Path("armature-replay")
@@ -59,10 +59,17 @@ scene.collection.objects.link(camera)
 scene.camera = camera
 camera_data.type = "ORTHO"
 camera_data.ortho_scale = span*1.25
-# Coordinate-axis views, not anatomical labels until axes are verified.
-for name, direction in (("axis_y",(0,-1,0)),("axis_x",(1,0,0)),("oblique",(1,-1,0.25))):
-    camera.location = center + Vector(direction).normalized()*span*3
-    camera.rotation_euler = (center-camera.location).to_track_quat("-Z","Y").to_euler()
+# SOMA Y-up: confirm head-to-foot extent and use explicit camera up.
+extent = np.ptp(allv,axis=0)
+assert extent[1] > extent[2], extent
+up = Vector((0,1,0))
+for name, direction in (("axis_y",(0,0,1)),("axis_x",(1,0,0)),("oblique",(1,0.15,1))):
+    back = Vector(direction).normalized()
+    right = up.cross(back).normalized()
+    camera_up = back.cross(right).normalized()
+    camera.location = center + back*span*3
+    camera.rotation_euler = Matrix((right,camera_up,back)).transposed().to_euler()
+    assert camera_up.dot(up) > .95
     for i in range(1,22):
         scene.frame_set(i)
         scene.render.filepath = str((out/f"{name}-{i:03d}.png").resolve())
