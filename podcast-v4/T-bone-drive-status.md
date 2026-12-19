@@ -21,3 +21,6 @@ CL c6b071dfeb4577322f937a5e2bd9a439c8463b25; CI 50448550324 success; artifact 17
 
 ## T4.3 saved hierarchy replay success
 CL 41b6d2f2c0eb0a0bd2231ce7c660e7c19ec6cd62; CI 50450947571 success; artifact 17294792085 downloaded and inspected. 78 bones, 77 links, 21 frames; replay max 4.7217319556e-7, original RMS 0.0008511109676, P99 0.0040085287655, max 0.0121402043405. Three 640x640 MP4s decode cleanly, 21 frames each. Contact sheet upright and arm motion visible; natural motion/lighting acceptance false. Next quantify target twist hierarchy and public mapping before implementing additional bones. Production unchanged.
+
+## T4.4 twist audit success
+CL b0880ff7201573eb85959599849a0818cf9561b8; CI 50453413774 success; artifact 17295657886 downloaded and source inspected. 110 target joints, 32 twist helpers; topology assertions pass. Native layer returns only 78 public transforms; internal T_world is passed to batched_skinning.linear_blend_skinning. Next capture native full transforms and bind geometry at this boundary and independently reconstruct LBS. No twist rig or visual acceptance yet.
