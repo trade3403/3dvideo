@@ -15,3 +15,6 @@ CL b30bd564217135646e234155d555f8d97c4fb092; CI 50443585549 success; artifact 17
 
 ## T4 probe success
 CL cd88a955e84dde20cf79e78bc03e92c3cc745599; CI 50446048633 success; artifact 17292373974 downloaded and JSON inspected. 78 public names and 78 transforms; public_joint_parent_ids agrees with procedural_transforms.source_parent_ids and skeleton_transfer.joint_parent_ids. Root self-parent sentinel 0; remaining joints topologically ordered. Target hierarchy includes 32 additional twist joints, not interchangeable with public indices. Next build 78-bone parented public rig, preserve T2 thresholds and verify saved replay. No visual acceptance or full twist implementation claimed.
+
+## T4.2 parented rig success
+CL c6b071dfeb4577322f937a5e2bd9a439c8463b25; CI 50448550324 success; artifact 17294016463 downloaded and JSON inspected. 78 public bones, 77 parent links, 36108 faces, 21 frames. Worst reference RMS 1.06968e-7, P99 3.77109e-7, max 4.72173e-7; original RMS 0.00085111097, P99 0.00400852877, max 0.01214020434. All numerical gates pass. Blend present, visual acceptance false. Next T4.3 reload parented rig, verify hierarchy against probe, replay all frames and render three upright views. Additional twist bones not implemented. Production unchanged.
