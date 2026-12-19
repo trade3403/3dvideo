@@ -66,3 +66,6 @@ CL ff0f34f63e672cc5f8d34ecfb72931bd42d807b2; CI 50487558256 success; artifact 17
 
 ## U11 replay success
 CL 8f7a4d2042c043c5c5b472aa3c3fc9b4784bce90; CI 50490086061 success; artifact 17310836193 downloaded, 191 entries, four JSON audits, contact sheet inspected at frames 1,21,41,61. Collision mean 304.77049 peak 312, min 294; regression gates pass. Upright forward hands, modest motion, no final visual or collision acceptance. U12 classify residual overlaps against neutral Basis geometry and per-frame evaluated mesh before cloth.
+
+## U12 residual attribution success
+CL d8d9eb17539aa725f35c0fb00dbe6ddb7c99e2d1; CI 50492743028 success; artifact 17311716511 JSON inspected. Basis 198 pairs all persistent; posed persistent 280, union 355, initial 306. Largest non-Basis pair-frame regions: middle/ring second joints 1830 each side, left arm twist1 self 680, ring2 self 549 each side, right arm twist1 self 527. U13 test finger splay and arm angle variants before cloth. No collision acceptance.
