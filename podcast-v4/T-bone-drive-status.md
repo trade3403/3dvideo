@@ -33,3 +33,6 @@ CL db1abc52778bad5ca38c7733dd701b4739e5edf1; CI 50460728278 success; artifact 17
 
 ## T4.7 full replay success
 CL c2dba0c513881d2c43b1b43fd93d59f190858760; CI 50463063772 success; artifact 17299683387 downloaded. 63 PNGs, 3 MP4s, JSON. Worst reference max 7.62291443e-7, RMS 3.52863057e-7, P99 6.33763697e-7, original max 8.22707401e-7. Contact sheet confirms upright T-pose with small forearm twist; not natural conversational motion. Next U1 multi-joint smooth motion export, then full rig and render. Lighting and natural motion acceptance pending.
+
+## U1 upper body motion export success
+CL 88950df090e97826b76aafd034cf129ff15f8712; CI 50465556447 success; artifact 17299984393 downloaded and JSON inspected. 61 frames; worst RMS 1.1697759561e-7, P99 2.9540856872e-7, max 5.4959082263e-7; corrective max 0.0276698787. Numerical gates pass. Next U2 saved full rig and three-view render; natural motion and finger direction not yet visually accepted.
