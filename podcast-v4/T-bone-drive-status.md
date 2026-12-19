@@ -6,3 +6,6 @@ Next T2: reuse R artifact 50420746440, implement actual Blender Armature with re
 
 ## T2 success
 CL e5223e906ec28d74fdaab0541863fccac537957e; CI 50435888274 success; artifact 17288511014 downloaded and JSON inspected. 21 frames, 36108 faces. Worst Blender vs NumPy RMS 6.11e-8, P99 1.967e-7, max 3.013e-7; original RMS 0.000851113, P99 0.004008635, max 0.012140283. All gates pass. Blend present; visual acceptance false. Independent joints, not anatomical hierarchy. Next T3: render actual saved rig across 21 frames and three views; verify saved animation replay, investigate authoritative hierarchy before U. Production unchanged.
+
+## T3 success
+CL fb573a6f6b208516c72c18767739117ad8239e6c; CI 50441008945 success; artifact 17289883318 inspected. 63 PNGs, three MP4s each 640x640, 21 frames, 0.7 s; all decode without errors. Worst replay maximum 3.1521763e-6; original RMS 0.0008511226, P99 0.0040085874, maximum 0.0121402815. All numeric gates pass. Contact sheet frames 1/11/21 shows body sideways and one view looking from feet; visual acceptance remains false. Next fix camera up axis (SOMA Y-up candidate, verify against mesh bounds) and preserve rig; then authoritative hierarchy audit before U. Production unchanged.
