@@ -39,3 +39,6 @@ CL 88950df090e97826b76aafd034cf129ff15f8712; CI 50465556447 success; artifact 17
 
 ## U2 replay success
 CL 0df9fa8ee1040f8346efe70e2b26f555087f2c16; CI 50467950091 success; artifact 17301509174 downloaded. 183 PNGs, three MP4s, saved rig and two audits. Worst reference max 7.6703949346e-7, RMS 3.248069869e-7, P99 6.431512694e-7, original max 8.710490314e-7. Contact sheet frames 1,21,31,61 shows upright A-pose, modest outward arm movement rather than forward conversational gestures. Visual acceptance false. U3 calibrate forward elbow flexion using native FK probes before selecting gesture axes.
+
+## U3 calibrated elbow export success
+CL 32dc4f99f4b873d428abde3b429eb0edb9b80921; CI 50470428578 success; artifact 17302851641 downloaded and JSON inspected. Left axis 1 sign -1 forward gain 0.18670018; right axis 1 sign +1 gain 0.18677464 (model units). Worst RMS 1.20146495e-7, P99 2.94141444e-7, max 5.04347099e-7; corrective max 0.01394481. Next U4 saved rig and three-view replay using U3 data. Visual acceptance pending.
