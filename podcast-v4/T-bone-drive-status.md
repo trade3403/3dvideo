@@ -57,3 +57,6 @@ CL db05d9c3b46381a46b02bd5142a2773b2ac28b51; CI 50480188516 success; artifact 17
 
 ## U8 collision localization success
 CL 0cac4417efb6ecaf0d66ac36364a87c6dc6ca313; CI 50482581541 success; artifact 17307552616 downloaded and JSON inspected. Baseline 407 pairs, persistent 268, union 692, peak new per frame 166. Summed new pair-frame counts: left middle/ring 1145, right middle/ring 1040, chest/right arm twist2 933, chest/left arm twist2 828. U9 isolate finger and arm contributions using native motion variants and BVH; collision acceptance remains false.
+
+## U9 collision variants success
+CL 0f8f8f1be3514b4b6c87fd84ddbcd3d299c9265c; CI 50485078463 success; artifact 17308268876 downloaded; CI log reports mean/peak original 424.049/439, finger neutral 396.377/414, arm open 332.426/361, combined 304.770/312. Combined reduces mean 28.13%, but residual intersections remain. U10 export combined candidate with native transform and corrective audit, preserve original numerical gates; visual and collision acceptance false.
