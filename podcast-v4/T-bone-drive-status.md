@@ -69,3 +69,6 @@ CL 8f7a4d2042c043c5c5b472aa3c3fc9b4784bce90; CI 50490086061 success; artifact 17
 
 ## U12 residual attribution success
 CL d8d9eb17539aa725f35c0fb00dbe6ddb7c99e2d1; CI 50492743028 success; artifact 17311716511 JSON inspected. Basis 198 pairs all persistent; posed persistent 280, union 355, initial 306. Largest non-Basis pair-frame regions: middle/ring second joints 1830 each side, left arm twist1 self 680, ring2 self 549 each side, right arm twist1 self 527. U13 test finger splay and arm angle variants before cloth. No collision acceptance.
+
+## U13 sweep success
+CL 8c646a492fe834ba9f5b69d187c13cda04c3606e; CI 50495237374 success; artifact 17312304197 available. CI logs: 16 variants x 61 frames; original mean 304.704918 peak 312 (mean differs from U11 304.770492); arm_0.9 mean/peak 276, arm_0.95 280.04918/290, splay_0_-0.12 and splay_2_0.12 286.704918/294. U14 test combined best arm and splay with wrist displacement and motion preservation diagnostics. No final collision or visual acceptance.
