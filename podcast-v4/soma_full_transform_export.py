@@ -6,6 +6,12 @@ layer=SOMALayer(identity_model_type="soma",device="cpu",mode="torch",lod="mid")
 skin=layer.batched_skinning
 original=skin.linear_blend_skinning
 captured=[]
+rebound=[]
+original_rebind=skin.rebind
+def capture_rebind(bind,rest,*args,**kwargs):
+    rebound.append((bind.detach().clone(),rest.detach().clone()))
+    return original_rebind(bind,rest,*args,**kwargs)
+skin.rebind=capture_rebind
 def capture(world,*args,**kwargs):
     captured.append(world.detach().clone())
     return original(world,*args,**kwargs)
@@ -22,12 +28,15 @@ for i in range(21):
     pose=torch.zeros((1,77,3))
     pose[0,public.index("LeftForeArm")-1,0]=-.4+.8*i/20
     captured.clear()
+    rebound.clear()
     with torch.no_grad():
         result=layer(pose,identity)
     assert captured
     world=captured[-1].cpu()
-    bind=layer._cached_bind_transforms_world.detach().cpu()
-    rest=layer._cached_rest_shape.detach().cpu()
+    assert rebound, 'Missing effective skinning bind inputs'
+    bind,rest=(x.cpu() for x in rebound[-1])
+    identity_rest=layer._cached_rest_shape.detach().cpu()
+    corrective_max=float(torch.linalg.vector_norm(rest-identity_rest,dim=-1).max())
     assert world.shape==(1,110,4,4)
     assert torch.allclose(world[:,indices],result.transforms.cpu(),atol=1e-5,rtol=0)
     delta=world@torch.linalg.inv(bind)
@@ -35,8 +44,9 @@ for i in range(21):
     hom=torch.cat([rest,torch.ones_like(rest[:,:1])],dim=-1)
     expected=torch.einsum("vj,jab,vb->va",weights,delta[0],hom)[:,:3]
     error=torch.linalg.vector_norm(expected-result.vertices[0].cpu(),dim=-1)
-    metrics=dict(rms=float(error.square().mean().sqrt()),p99=float(torch.quantile(error,.99)),maximum=float(error.max()))
+    metrics=dict(corrective_max=corrective_max,rms=float(error.square().mean().sqrt()),p99=float(torch.quantile(error,.99)),maximum=float(error.max()))
     frames.append(dict(frame=i+1,world=world[0].tolist(),bind=bind[0].tolist(),rest=rest.tolist(),vertices=result.vertices[0].cpu().tolist(),metrics=metrics))
 out=Path("full-transform-export");out.mkdir(exist_ok=True)
 (out/"full-transforms.json").write_text(json.dumps(dict(names=names,parents=parents,weights=weights.tolist(),faces=layer.faces.cpu().tolist(),frames=frames,visual_acceptance=False),separators=(",",":")))
+print(json.dumps([f["metrics"] for f in frames]))
 assert all(f["metrics"]["rms"]<=.001 and f["metrics"]["p99"]<=.005 and f["metrics"]["maximum"]<=.02 for f in frames)
