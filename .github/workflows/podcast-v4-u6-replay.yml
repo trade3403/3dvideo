@@ -1,0 +1,41 @@
+name: Podcast V4 U6 upper body replay
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_u6_armature.py
+      - podcast-v4/soma_u6_replay.py
+      - .github/workflows/podcast-v4-u6-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-u5-motion
+          run-id: 50475305903
+          github-token: ${{ github.token }}
+          path: u5-motion-export
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg xvfb libgl1-mesa-dri
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u6_armature.py
+      - run: xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u6_replay.py
+      - run: |
+          set -e
+          for view in axis_y axis_x oblique; do
+            ffmpeg -v error -framerate 30 -i "u6-replay/$view-%03d.png" -c:v libx264 -pix_fmt yuv420p "u6-replay/$view.mp4"
+            test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "u6-replay/$view.mp4")" = 61
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-u6-replay
+          path: |
+            u6-armature/
+            u6-replay/
+          if-no-files-found: error
