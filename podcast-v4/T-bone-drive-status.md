@@ -60,3 +60,6 @@ CL 0cac4417efb6ecaf0d66ac36364a87c6dc6ca313; CI 50482581541 success; artifact 17
 
 ## U9 collision variants success
 CL 0f8f8f1be3514b4b6c87fd84ddbcd3d299c9265c; CI 50485078463 success; artifact 17308268876 downloaded; CI log reports mean/peak original 424.049/439, finger neutral 396.377/414, arm open 332.426/361, combined 304.770/312. Combined reduces mean 28.13%, but residual intersections remain. U10 export combined candidate with native transform and corrective audit, preserve original numerical gates; visual and collision acceptance false.
+
+## U10 combined motion export success
+CL ff0f34f63e672cc5f8d34ecfb72931bd42d807b2; CI 50487558256 success; artifact 17309960344 available. CI log confirms 61 frames, worst RMS 1.1491631823901116e-7, P99 2.8546784847094386e-7, max 4.995779363525799e-7, corrective max .029161464422941208. ZIP not independently inspected. Next U11 saved rig replay and collision comparison against U9 combined mean 304.77049 peak 312. Visual/collision acceptance pending.
