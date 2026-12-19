@@ -1,0 +1,37 @@
+name: Podcast V4 U9 collision variants
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_u9_*.py
+      - .github/workflows/podcast-v4-u9-collision.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-u5-motion
+          run-id: 50475305903
+          github-token: ${{ github.token }}
+          path: u5-motion-export
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - run: python podcast-v4/soma_u9_variants.py
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u9_audit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-u9-collision
+          path: u9-audit.json
+          if-no-files-found: error
