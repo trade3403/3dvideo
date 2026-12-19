@@ -63,3 +63,6 @@ CL 0f8f8f1be3514b4b6c87fd84ddbcd3d299c9265c; CI 50485078463 success; artifact 17
 
 ## U10 combined motion export success
 CL ff0f34f63e672cc5f8d34ecfb72931bd42d807b2; CI 50487558256 success; artifact 17309960344 available. CI log confirms 61 frames, worst RMS 1.1491631823901116e-7, P99 2.8546784847094386e-7, max 4.995779363525799e-7, corrective max .029161464422941208. ZIP not independently inspected. Next U11 saved rig replay and collision comparison against U9 combined mean 304.77049 peak 312. Visual/collision acceptance pending.
+
+## U11 replay success
+CL 8f7a4d2042c043c5c5b472aa3c3fc9b4784bce90; CI 50490086061 success; artifact 17310836193 downloaded, 191 entries, four JSON audits, contact sheet inspected at frames 1,21,41,61. Collision mean 304.77049 peak 312, min 294; regression gates pass. Upright forward hands, modest motion, no final visual or collision acceptance. U12 classify residual overlaps against neutral Basis geometry and per-frame evaluated mesh before cloth.
