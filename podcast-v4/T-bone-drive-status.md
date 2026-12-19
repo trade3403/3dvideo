@@ -51,3 +51,6 @@ CL 1e1290ccc405a61b153ed772a6d333116900f6d1; CI 50475305903 success; artifact 17
 
 ## U6 replay success
 CL 58fe728a88cd0b37c9d4cb30fc15a0e62bdb19be; CI 50477734083 success; artifact 17306200531 downloaded and inspected. 183 PNGs, 3 MP4s, blend, three audits. Worst RMS 3.037560605e-7, P99 5.397719395e-7, max 7.208436728e-7, reference max 6.581254055e-7; wrist matrix errors L 3.791020582e-7 R 2.602375924e-7. Contact sheet shows forward waist-level hands, modest gestures; no obvious gross intersection in sampled views, collision and natural motion acceptance pending. Next U7 mesh self-intersection diagnostic on all frames before cloth.
+
+## U7 collision diagnostic
+CL db05d9c3b46381a46b02bd5142a2773b2ac28b51; CI 50480188516 success; artifact 17306622542. CI log reports 61 frames, 407–439 nonadjacent overlap pairs, peak frame 30. Collision acceptance remains false. U8 compare persistent and newly appearing pairs and localize by dominant skinning bone before cloth.
