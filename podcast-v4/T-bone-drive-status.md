@@ -18,3 +18,6 @@ CL cd88a955e84dde20cf79e78bc03e92c3cc745599; CI 50446048633 success; artifact 17
 
 ## T4.2 parented rig success
 CL c6b071dfeb4577322f937a5e2bd9a439c8463b25; CI 50448550324 success; artifact 17294016463 downloaded and JSON inspected. 78 public bones, 77 parent links, 36108 faces, 21 frames. Worst reference RMS 1.06968e-7, P99 3.77109e-7, max 4.72173e-7; original RMS 0.00085111097, P99 0.00400852877, max 0.01214020434. All numerical gates pass. Blend present, visual acceptance false. Next T4.3 reload parented rig, verify hierarchy against probe, replay all frames and render three upright views. Additional twist bones not implemented. Production unchanged.
+
+## T4.3 saved hierarchy replay success
+CL 41b6d2f2c0eb0a0bd2231ce7c660e7c19ec6cd62; CI 50450947571 success; artifact 17294792085 downloaded and inspected. 78 bones, 77 links, 21 frames; replay max 4.7217319556e-7, original RMS 0.0008511109676, P99 0.0040085287655, max 0.0121402043405. Three 640x640 MP4s decode cleanly, 21 frames each. Contact sheet upright and arm motion visible; natural motion/lighting acceptance false. Next quantify target twist hierarchy and public mapping before implementing additional bones. Production unchanged.
