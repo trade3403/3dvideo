@@ -54,3 +54,6 @@ CL 58fe728a88cd0b37c9d4cb30fc15a0e62bdb19be; CI 50477734083 success; artifact 17
 
 ## U7 collision diagnostic
 CL db05d9c3b46381a46b02bd5142a2773b2ac28b51; CI 50480188516 success; artifact 17306622542. CI log reports 61 frames, 407–439 nonadjacent overlap pairs, peak frame 30. Collision acceptance remains false. U8 compare persistent and newly appearing pairs and localize by dominant skinning bone before cloth.
+
+## U8 collision localization success
+CL 0cac4417efb6ecaf0d66ac36364a87c6dc6ca313; CI 50482581541 success; artifact 17307552616 downloaded and JSON inspected. Baseline 407 pairs, persistent 268, union 692, peak new per frame 166. Summed new pair-frame counts: left middle/ring 1145, right middle/ring 1040, chest/right arm twist2 933, chest/left arm twist2 828. U9 isolate finger and arm contributions using native motion variants and BVH; collision acceptance remains false.
