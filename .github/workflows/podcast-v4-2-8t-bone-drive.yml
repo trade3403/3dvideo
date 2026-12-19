@@ -1,0 +1,33 @@
+name: Podcast V4.2.8-T continuous bone drive audit
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_bone_drive_audit.py"
+      - ".github/workflows/podcast-v4-2-8t-bone-drive.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-2-8-r-continuous-motion
+          run-id: 50420746440
+          github-token: ${{ github.token }}
+          path: soma-continuous-motion
+      - run: pip install numpy
+      - run: python podcast-v4/soma_bone_drive_audit.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-2-8-t-bone-drive-audit
+          path: soma-continuous-motion/bone-drive-audit.json
