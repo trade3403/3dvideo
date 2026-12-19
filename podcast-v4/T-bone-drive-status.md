@@ -48,3 +48,6 @@ CL bf15e433af174a06a866e012ccd84decd53fd5db; CI 50472839455 success; artifact 17
 
 ## U5 wrist calibration success
 CL 1e1290ccc405a61b153ed772a6d333116900f6d1; CI 50475305903 success; artifact 17304732950 downloaded and JSON inspected. 61 frames; worst RMS 1.1805398259e-7, P99 2.8757696668e-7, max 5.4730082866e-7. Normalized wrist forward L/R .472028/.472216, down .567680/.567518, lateral .127419/.127382. Elbow 1.45 rad; upper arm +/-1.35 rad. Next U6 saved rig and replay with wrist diagnostics. Visual and collision acceptance pending.
+
+## U6 replay success
+CL 58fe728a88cd0b37c9d4cb30fc15a0e62bdb19be; CI 50477734083 success; artifact 17306200531 downloaded and inspected. 183 PNGs, 3 MP4s, blend, three audits. Worst RMS 3.037560605e-7, P99 5.397719395e-7, max 7.208436728e-7, reference max 6.581254055e-7; wrist matrix errors L 3.791020582e-7 R 2.602375924e-7. Contact sheet shows forward waist-level hands, modest gestures; no obvious gross intersection in sampled views, collision and natural motion acceptance pending. Next U7 mesh self-intersection diagnostic on all frames before cloth.
