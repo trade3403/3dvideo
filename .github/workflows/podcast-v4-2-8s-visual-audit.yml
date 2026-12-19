@@ -34,7 +34,7 @@ jobs:
       - name: Render continuous preview frames
         run: |
           mkdir -p soma-continuous-motion/frames
-          blender --background soma-continuous-motion/continuous-motion-preview.blend --python-exit-code 1 --python-expr 'import bpy; s=bpy.context.scene; s.render.engine="BLENDER_EEVEE"; s.render.image_settings.file_format="PNG"; s.render.filepath="//frames/frame-"; bpy.ops.render.render(animation=True)'
+          blender --background soma-continuous-motion/continuous-motion-preview.blend --python-exit-code 1 --python-expr 'import bpy; s=bpy.context.scene; s.render.engine="BLENDER_WORKBENCH"; s.render.image_settings.file_format="PNG"; s.render.filepath="//frames/frame-"; bpy.ops.render.render(animation=True)'
           ffmpeg -v error -y -framerate 30 -start_number 1 -i soma-continuous-motion/frames/frame-%04d.png -c:v libx264 -pix_fmt yuv420p soma-continuous-motion/continuous-preview.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 soma-continuous-motion/continuous-preview.mp4)" = 21
       - name: Validate visual audit files and motion
