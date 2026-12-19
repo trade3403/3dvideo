@@ -19,7 +19,11 @@ radius=max(dims.length*0.65,0.8)
 scene.render.resolution_x=1280;scene.render.resolution_y=720;scene.render.resolution_percentage=100
 scene.render.image_settings.file_format="PNG"
 scene.render.film_transparent=False
-scene.render.engine="BLENDER_EEVEE"
+scene.render.engine="BLENDER_WORKBENCH"
+scene.display.shading.light="STUDIO"
+scene.display.shading.color_type="MATERIAL"
+scene.display.shading.show_shadows=True
+scene.display.shading.show_cavity=True
 # Neutral studio material and readable lighting.
 mat=bpy.data.materials.get("Audit_Neutral_Material") or bpy.data.materials.new("Audit_Neutral_Material")
 mat.diffuse_color=(0.42,0.48,0.56,1);mat.use_nodes=True
@@ -33,13 +37,17 @@ for o in list(bpy.data.objects):
 def aim(o,p):
  direction=Vector(p)-o.location
  o.rotation_euler=direction.to_track_quat("-Z","Y").to_euler()
-for name,offset in [("front",(0,-1,0)),("side",(1,0,0)),("top",(0,0,1))]:
+for name,offset in [("front",(0,0,1)),("side",(1,0,0)),("top",(0,-1,0))]:
  cam_data=bpy.data.cameras.new("AuditCamera_"+name);cam=bpy.data.objects.new("AuditCamera_"+name,cam_data);scene.collection.objects.link(cam)
- cam.location=center+Vector(offset)*radius*2.8;aim(cam,center);cam.data.type="ORTHO";cam.data.ortho_scale=max(dims.x,dims.y,dims.z)*1.65
+ cam.location=center+Vector(offset)*radius*2.8;aim(cam,center);cam.data.type="ORTHO";cam.data.ortho_scale=max(dims.x,dims.y,dims.z)*2.15
+ if name=="front": cam.rotation_euler=(0,0,0)
  scene.camera=cam
  scene.render.filepath=str(root/f"visual-audit-{name}.png")
  scene.frame_set(11)
  bpy.ops.render.render(write_still=True)
+scene.camera=bpy.data.objects["AuditCamera_front"]
+scene.render.filepath="//frames/frame-"
+bpy.ops.wm.save_as_mainfile(filepath=str(root/"continuous-motion-preview.blend"))
 # Motion metrics for sampled per-frame geometry.
 base=frames[0]["vertices"];metrics=[]
 for f in frames:
