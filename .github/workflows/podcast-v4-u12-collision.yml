@@ -1,0 +1,30 @@
+name: Podcast V4 U12 collision diagnostic
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_u12_collision.py
+      - .github/workflows/podcast-v4-u12-collision.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-u11-replay
+          run-id: 50490086061
+          github-token: ${{ github.token }}
+          path: u11-input
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u12_collision.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-u12-collision
+          path: u12-collision/
+          if-no-files-found: error
