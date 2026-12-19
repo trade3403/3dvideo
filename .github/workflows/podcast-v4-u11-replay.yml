@@ -1,0 +1,44 @@
+name: Podcast V4 U11 upper body replay
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_u11_armature.py
+      - podcast-v4/soma_u11_replay.py
+      - podcast-v4/soma_u11_collision.py
+      - .github/workflows/podcast-v4-u11-replay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-u10-motion
+          run-id: 50487558256
+          github-token: ${{ github.token }}
+          path: u10-motion-export
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg xvfb libgl1-mesa-dri
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u11_armature.py
+      - run: xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u11_replay.py
+      - run: |
+          set -e
+          for view in axis_y axis_x oblique; do
+            ffmpeg -v error -framerate 30 -i "u11-replay/$view-%03d.png" -c:v libx264 -pix_fmt yuv420p "u11-replay/$view.mp4"
+            test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "u11-replay/$view.mp4")" = 61
+          done
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_u11_collision.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-u11-replay
+          path: |
+            u11-armature/
+            u11-replay/
+            u11-collision/
+          if-no-files-found: error
