@@ -1,0 +1,29 @@
+name: Podcast V4.2.8-U1 upper body motion
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - "podcast-v4/soma_u1_motion_export.py"
+      - ".github/workflows/podcast-v4-u1-motion.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "py-soma-x==0.3.6"
+      - run: python podcast-v4/soma_u1_motion_export.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-u1-motion
+          path: u1-motion-export/
+          if-no-files-found: error
