@@ -1,0 +1,31 @@
+name: Podcast V4.2.8 T4.6 full armature
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_full_armature.py
+      - .github/workflows/podcast-v4-2-8t4-full-armature.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-2-8-t4-full-transform
+          run-id: 50458266720
+          github-token: ${{ github.token }}
+          path: full-transform-export
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_full_armature.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-2-8-t4-full-armature
+          path: full-armature/
+          if-no-files-found: error
