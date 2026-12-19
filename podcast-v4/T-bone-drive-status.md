@@ -72,3 +72,6 @@ CL d8d9eb17539aa725f35c0fb00dbe6ddb7c99e2d1; CI 50492743028 success; artifact 17
 
 ## U13 sweep success
 CL 8c646a492fe834ba9f5b69d187c13cda04c3606e; CI 50495237374 success; artifact 17312304197 available. CI logs: 16 variants x 61 frames; original mean 304.704918 peak 312 (mean differs from U11 304.770492); arm_0.9 mean/peak 276, arm_0.95 280.04918/290, splay_0_-0.12 and splay_2_0.12 286.704918/294. U14 test combined best arm and splay with wrist displacement and motion preservation diagnostics. No final collision or visual acceptance.
+
+## U14 combined optimization success
+CL a7b024955a4cfe64b90135f1e191c75c8068e08a; CI 50497838282 success; artifact 17312789490 available. Logs: original mean 304.77049 peak 312; arm 276/276; combined_x and combined_z 258/258 all 61 frames. Wrist max shift .03823534 model units; original L/R path .12568349/.09489231, candidate .12486868/.09758151. Choose combined_x as tied candidate, U15 export full transforms and verify numerical gates; visual and collision acceptance pending. ZIP not independently inspected.
