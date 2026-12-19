@@ -24,3 +24,6 @@ CL 41b6d2f2c0eb0a0bd2231ce7c660e7c19ec6cd62; CI 50450947571 success; artifact 17
 
 ## T4.4 twist audit success
 CL b0880ff7201573eb85959599849a0818cf9561b8; CI 50453413774 success; artifact 17295657886 downloaded and source inspected. 110 target joints, 32 twist helpers; topology assertions pass. Native layer returns only 78 public transforms; internal T_world is passed to batched_skinning.linear_blend_skinning. Next capture native full transforms and bind geometry at this boundary and independently reconstruct LBS. No twist rig or visual acceptance yet.
+
+## T4.5 full native transform export success
+CL 6c18df5b07b142f1181047c2a40371a5caf2af82; CI 50458266720 success; artifact 17297551734 downloaded and JSON inspected. 110 joints, 21 frames. Worst RMS 9.837025e-8, P99 2.748488e-7, max 5.747854e-7; pose corrective max 0.04020048 (model units). Next T4.6 parented Blender rig with per-frame corrective shape keys, preserve numerical gates. Visual acceptance pending.
