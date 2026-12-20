@@ -175,3 +175,7 @@ CL `93f81ca6db5877d00335e145c2d9fef4bc3cb3a5`; CI 50621539846; artifact 17364241
 ## X6 — GPU runtime gate CI passed
 
 CL `0e8318f4ebc071eff06b5da32ae6402cf11f6bd5`; CI 50624217050. Missing runtime, empty manifest and invalid digest rejected. CPU negative tests only; no CUDA or real inference acceptance. X7 external MuseTalk v1.5 CLI adapter. Production unchanged.
+
+## X7 — external MuseTalk CLI adapter CI passed
+
+CL `6e92e85091bb3078b75df1cd64e7d9fbc5349b87`; CI 50626971897. Mock external CLI test passed, output timeline and failure isolation verified. Actual upstream CLI and GPU remain unverified. X8 explicit GPU smoke runner with evidence and manual workflow. Production unchanged.
