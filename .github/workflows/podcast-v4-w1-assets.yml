@@ -1,0 +1,24 @@
+name: Podcast V4 W1 HD asset preflight
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/soma_w1_assets.py, .github/workflows/podcast-v4-w1-assets.yml]
+  workflow_dispatch:
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-v9-cloth
+          run-id: 50589265483
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: v9-input
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_w1_assets.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-w1-assets
+          path: w1-output
+          if-no-files-found: error
