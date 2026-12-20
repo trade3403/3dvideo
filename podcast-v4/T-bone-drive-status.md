@@ -127,3 +127,7 @@ CL `bbf90acc34cf4b254d081d418053c17e0883af47`; CI 50593885032; artifact 17353280
 ## W3 — external asset readiness self-test passed
 
 CL `056b78eb47878d6d950a6d43026b28a4050edc71`; CI 50596307313; artifact 17353394068. Logs confirm synthetic_rejection=true, status=blocked_missing_real_assets, hd_acceptance=false. Real asset audit not exercised. W4 develop explicit bone mapping validation using synthetic rigs, not actual character acceptance. Production unchanged.
+
+## W4 — rig mapping fixture CI passed
+
+CL `15ae0a8881f58e1f97593ccaf536cf11d4415ff2`; CI 50598626700; artifact 17355010859. Three roles root/spine/head mapped, three negative tests passed. Synthetic only; HD acceptance false. W5 test local rotation transfer and replay on synthetic rigs. Actual assets still missing; production unchanged.
