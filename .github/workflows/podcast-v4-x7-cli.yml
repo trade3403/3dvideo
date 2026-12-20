@@ -1,0 +1,13 @@
+name: Podcast V4 X7 MuseTalk CLI adapter
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x7_cli.py, podcast-v4/test_musetalk_x7.py, .github/workflows/podcast-v4-x7-cli.yml]
+  workflow_dispatch:
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python3 podcast-v4/test_musetalk_x7.py
