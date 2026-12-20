@@ -1,0 +1,18 @@
+name: Podcast V4 W9 isolated character assembly
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/soma_w9_assembly.py, .github/workflows/podcast-v4-w9-assembly.yml]
+  workflow_dispatch:
+jobs:
+  assembly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_w9_assembly.py -- --root w9-input --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-w9-assembly
+          path: w9-output
+          if-no-files-found: error
