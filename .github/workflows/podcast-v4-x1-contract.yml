@@ -1,0 +1,17 @@
+name: Podcast V4 X1 audio frame contract
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x1_contract.py, .github/workflows/podcast-v4-x1-contract.yml]
+  workflow_dispatch:
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 podcast-v4/musetalk_x1_contract.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-x1-contract
+          path: x1-output
+          if-no-files-found: error
