@@ -96,3 +96,6 @@ CL 6d951cc3ed9df5a59909d47c7cbda225529ec0f6; CI 50578232974 success; artifact 17
 
 ## V5 corrected garment replay success
 CL 9376130378ff897ac2d6c343552c7113d2f52145; CI 50580553927 success; artifact 17346978084 downloaded and inspected, 188 entries. Audit max replay error 1.862645149230957e-9, 61/61 zero body-shell overlap frames. Contact sheet frames 1,21,41,61 three views shows blue fitted shell, jagged neckline/hem and shoulder edges, modest gestures. V6 audit shell self-overlap, local signed clearance, edge strain and boundary topology; not final clothing or physics acceptance.
+
+## V6 garment audit success
+CL 8d923c7d8eca26c247000af00bc1167ef6be1eeb; CI 50582897172 success; artifact 17348582191 available (ZIP not independently inspected). Logs maxima: body overlap 0, self overlap 88, negative signed proxy 0, boundary edges 192, nonmanifold edges 0, strain P99 .2275783, max .9601415. Reported min_signed_proxy maximum .0019999947 is not global minimum. V7 test constrained smoothing with body clearance reprojection; retain baseline and compare self-overlap and strain, no final acceptance.
