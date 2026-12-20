@@ -1,0 +1,18 @@
+name: Podcast V4 W2 external asset intake
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/soma_w2_assets.py, .github/workflows/podcast-v4-w2-assets.yml]
+  workflow_dispatch:
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_w2_assets.py -- --root w2-fixtures --fixture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-w2-assets
+          path: w2-output
+          if-no-files-found: error
