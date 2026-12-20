@@ -1,0 +1,31 @@
+name: Podcast V4 V1 garment binding
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_v1_cloth.py
+      - .github/workflows/podcast-v4-v1-cloth.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-u16-replay
+          run-id: 50503158280
+          github-token: ${{ github.token }}
+          path: u16-input
+      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_v1_cloth.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-v1-cloth
+          path: v1-cloth/
+          if-no-files-found: error
