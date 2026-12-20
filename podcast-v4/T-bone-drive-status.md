@@ -163,3 +163,7 @@ CL `19eba26341ba995f27ba87d1f934f22e406c4a0a`; CI 50613834136; artifact 17361236
 ## X3 — speaker dispatch CI passed
 
 CL `c93d53be3966e501fe2f0682a839108678042d6d`; CI 50616351956; artifact 17362395892. Mock worker integration passed speaker routing, 15/24 frame clips and failure isolation. No real inference. X4 implement spatial mask and temporal boundary blending. Real assets missing; production unchanged.
+
+## X4 — spatial temporal blending CI passed
+
+CL `6eb97f2be15eb783223ec7ef4ff74fea433e632a`; CI 50618997079; artifact 17363431088. Two tests passed, spatial alpha, temporal boundaries, background preservation and invalid masks. Synthetic only, no real inference or HD acceptance. X5 integrate speaker clips into full timeline with audio and subtitle tracks. Real assets missing; production unchanged.
