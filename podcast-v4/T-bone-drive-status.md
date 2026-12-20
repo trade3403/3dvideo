@@ -78,3 +78,6 @@ CL a7b024955a4cfe64b90135f1e191c75c8068e08a; CI 50497838282 success; artifact 17
 
 ## U15 selected motion export success
 CL e83928f020cba6bccba25e9c95e1324e1373e1e2; CI 50500489289 success; artifact 17314149962 available. Logs confirm 61 frames, worst RMS 1.1448042158690441e-7, P99 2.7980377126368694e-7, max 6.056547476873675e-7, corrective max .02877902053296566; wrist shift gate .039 passed. ZIP not independently inspected. U16 saved Blender rig, three-view replay, collision regression against U14 258 mean/peak; visual and collision acceptance pending.
+
+## U16 selected replay success
+CL d8215f6222f156fe0afc1a5558f2e767116d3f61; CI 50503158280 success; artifact 17315577284 downloaded, 191 entries, four JSON audits. Contact sheet inspected at frames 1,21,41,61: upright forward forearms, modest gesture. All 61 frames have 258 overlap pairs per CI logs. Visual and collision acceptance remain false. Proceed V1 experimental garment binding only, not production or final cloth acceptance.
