@@ -179,3 +179,7 @@ CL `0e8318f4ebc071eff06b5da32ae6402cf11f6bd5`; CI 50624217050. Missing runtime, 
 ## X7 — external MuseTalk CLI adapter CI passed
 
 CL `6e92e85091bb3078b75df1cd64e7d9fbc5349b87`; CI 50626971897. Mock external CLI test passed, output timeline and failure isolation verified. Actual upstream CLI and GPU remain unverified. X8 explicit GPU smoke runner with evidence and manual workflow. Production unchanged.
+
+## X8 — GPU smoke entry CI passed (GPU skipped)
+
+CL `68030be7319e63f78e470269a2c1b1738aa8dca3`; CI 50629664526; syntax and help passed; GPU job 156225351779 skipped. No real inference or visual acceptance. Connector cannot dispatch workflow or inspect runner inventory. X9 integrate X4 blend into X5 timeline with explicit masks, while GPU execution remains blocked. Production unchanged.
