@@ -1,0 +1,18 @@
+name: Podcast V4 W4 rig mapping validation
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/soma_w4_mapping.py, .github/workflows/podcast-v4-w4-mapping.yml]
+  workflow_dispatch:
+jobs:
+  mapping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_w4_mapping.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-w4-mapping
+          path: w4-output
+          if-no-files-found: error
