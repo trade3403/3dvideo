@@ -1,0 +1,32 @@
+name: Podcast V4 V3 garment replay
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths:
+      - podcast-v4/soma_v3_cloth.py
+      - .github/workflows/podcast-v4-v3-cloth.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: podcast-v4-v1-cloth
+          run-id: 50571374257
+          github-token: ${{ github.token }}
+          path: v1-input
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy ffmpeg xvfb libgl1-mesa-dri
+      - run: xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_v3_cloth.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: podcast-v4-v3-cloth
+          path: |
+            v3-cloth/
+          if-no-files-found: error
