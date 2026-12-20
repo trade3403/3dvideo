@@ -87,3 +87,6 @@ CL f074ed8cffad8055b0c7bf61e50c1680d9310827; CI 50571374257 success; artifact 17
 
 ## V2 garment replay success
 CL a127de9fa1d4563595649ee15bec1cacc4857e10; CI 50573587675 success; artifact 17345355325 downloaded and inspected, 187 files (183 PNG, 3 MP4, audit). All 61 frames 134 overlap pairs; first/last 72 intersecting garment triangles, mean unsigned distance .013209108. Contact sheet frames 1,21,41,61 shows blue torso shell follows body, jagged hem and shoulder boundary; not tailored clothing. V3 test normal offset variants against V2 baseline, no final visual/collision acceptance.
+
+## V3 clearance sweep success
+CL 1bb153bd4093b055b543c9af62a730ca330f346a; CI 50576040038 success; artifact 17345359316 available, ZIP not independently inspected. Logs mean/peak for offsets 0:134/134, .002:145/145, .004:175/175, .008:246.918/250, .012:319.148/323, .016:269.098/273. No positive global offset improves baseline. Retain V1 source; V4 local nearest-surface correction experiment, signed local normal proxy not robust inside/outside test. No visual or collision acceptance.
