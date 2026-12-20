@@ -151,3 +151,7 @@ CL `75d2a3c3786a95e7461332abb5732aac875913bc`; CI 50607243598; artifact 17358645
 ## W9 — isolated dual character assembly fixture CI passed
 
 CL `368c6983a651f2a2359630b26c8ef5765678d585`; CI 50608671237; artifact 17359390487. Alex and Emma each one synthetic imported object; provenance rejection and collection positioning passed. HD acceptance false; real assets missing. W1–W9 fixture CI complete, not real asset acceptance. X1 implement isolated MuseTalk audio/frame job contract; no production changes.
+
+## X1 — audio frame contract CI passed
+
+CL `ac20e7365fabfc00efa2fdcd632b2440509ae43c`; CI 50611217355; artifact 17359064688. Two unit tests passed, exact audio slice and invalid turns rejected. 1800-frame timeline contract; no GPU inference. X2 isolated subprocess adapter and output validation. Real assets missing; production unchanged.
