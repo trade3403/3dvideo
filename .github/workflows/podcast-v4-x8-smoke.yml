@@ -1,0 +1,32 @@
+name: Podcast V4 X8 GPU smoke
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x8_smoke.py, .github/workflows/podcast-v4-x8-smoke.yml]
+  workflow_dispatch:
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m py_compile podcast-v4/musetalk_x8_smoke.py
+      - run: python podcast-v4/musetalk_x8_smoke.py --help
+  gpu:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test -n "$MUSE_X8_CONFIG"
+          test -n "$MUSE_X8_VIDEO"
+          test -n "$MUSE_X8_AUDIO"
+          python3 podcast-v4/musetalk_x8_smoke.py --config "$MUSE_X8_CONFIG" --video "$MUSE_X8_VIDEO" --audio "$MUSE_X8_AUDIO" --output x8-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-x8-gpu-smoke
+          path: x8-output
+          if-no-files-found: error
