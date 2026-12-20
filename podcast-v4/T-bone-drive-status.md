@@ -131,3 +131,7 @@ CL `056b78eb47878d6d950a6d43026b28a4050edc71`; CI 50596307313; artifact 17353394
 ## W4 — rig mapping fixture CI passed
 
 CL `15ae0a8881f58e1f97593ccaf536cf11d4415ff2`; CI 50598626700; artifact 17355010859. Three roles root/spine/head mapped, three negative tests passed. Synthetic only; HD acceptance false. W5 test local rotation transfer and replay on synthetic rigs. Actual assets still missing; production unchanged.
+
+## W5 — local rotation replay fixture CI passed
+
+CL `e3291a3a48f8429d6ead4266a2f8c4968769db11`; CI 50601068952; artifact 17355946152. 61 frames, 3 mapped bones, max quaternion replay error 0. Synthetic only; HD acceptance false. W6 test rest-basis rotation conversion with nonaligned synthetic bones. Real assets missing; production unchanged.
