@@ -155,3 +155,7 @@ CL `368c6983a651f2a2359630b26c8ef5765678d585`; CI 50608671237; artifact 17359390
 ## X1 — audio frame contract CI passed
 
 CL `ac20e7365fabfc00efa2fdcd632b2440509ae43c`; CI 50611217355; artifact 17359064688. Two unit tests passed, exact audio slice and invalid turns rejected. 1800-frame timeline contract; no GPU inference. X2 isolated subprocess adapter and output validation. Real assets missing; production unchanged.
+
+## X2 — isolated inference adapter CI passed
+
+CL `19eba26341ba995f27ba87d1f934f22e406c4a0a`; CI 50613834136; artifact 17361236659. Mock worker test passed, including input timeline rejection, existing output rejection and subprocess failure isolation. No real inference. X3 integrate speaker-specific frame slicing and worker dispatch. Real assets missing; production unchanged.
