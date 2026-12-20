@@ -135,3 +135,7 @@ CL `15ae0a8881f58e1f97593ccaf536cf11d4415ff2`; CI 50598626700; artifact 17355010
 ## W5 — local rotation replay fixture CI passed
 
 CL `e3291a3a48f8429d6ead4266a2f8c4968769db11`; CI 50601068952; artifact 17355946152. 61 frames, 3 mapped bones, max quaternion replay error 0. Synthetic only; HD acceptance false. W6 test rest-basis rotation conversion with nonaligned synthetic bones. Real assets missing; production unchanged.
+
+## W6 — rest basis conversion fixture CI passed
+
+CL `d838e69b5a3395965504d53f6a77ade87cc0c8c3`; CI 50603561955; artifact 17356542337. 61 frames, maximum basis vector error 3.674277068954096e-7 vs naive 0.8321803670040905; threshold 1e-5 passed. Single synthetic bone, aligned armature object spaces; HD acceptance false. W7 hierarchical orientation transfer fixture. Real assets missing; production unchanged.
