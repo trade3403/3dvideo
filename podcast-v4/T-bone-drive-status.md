@@ -81,3 +81,6 @@ CL e83928f020cba6bccba25e9c95e1324e1373e1e2; CI 50500489289 success; artifact 17
 
 ## U16 selected replay success
 CL d8215f6222f156fe0afc1a5558f2e767116d3f61; CI 50503158280 success; artifact 17315577284 downloaded, 191 entries, four JSON audits. Contact sheet inspected at frames 1,21,41,61: upright forward forearms, modest gesture. All 61 frames have 258 overlap pairs per CI logs. Visual and collision acceptance remain false. Proceed V1 experimental garment binding only, not production or final cloth acceptance.
+
+## V1 garment binding success
+CL f074ed8cffad8055b0c7bf61e50c1680d9310827; CI 50571374257 success; artifact 17343900880 available. CI logs: shell 1527 vertices, 2866 faces, maximum displacement .033988583795021114 model units; saved binding replay 61 frames passed. ZIP not independently inspected. V2 render and body/shell BVH intersection diagnostics; no cloth simulation or final visual acceptance.
