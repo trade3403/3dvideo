@@ -1,0 +1,22 @@
+name: Podcast V4 X9 masked timeline integration
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x*.py, .github/workflows/podcast-v4-x9-integration.yml]
+  workflow_dispatch:
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install numpy==1.26.4
+      - run: python podcast-v4/musetalk_x9_integration.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-x9-integration
+          path: x9-output
+          if-no-files-found: error
