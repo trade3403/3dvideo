@@ -102,3 +102,11 @@ CL 8d923c7d8eca26c247000af00bc1167ef6be1eeb; CI 50582897172 success; artifact 17
 
 ## V7 smoothing audit success
 CL f648773178217767d409fca1a5f0afd66b3b543e; CI 50585144839 success; artifact 17349596576 available (ZIP not independently inspected). Logs baseline mean/peak self 86.163934/88, P99 strain .2275783; smooth_1 85.606557/87, .1833811; smooth_3 82.737705/88, .1332057; smooth_5 67.278689/69, .0910724, max strain .4888001, max shift .02833543. All body overlap zero. V8 sweep stronger smoothing and displacement cap .04 model units, retain smooth_5 reference; no final acceptance.
+
+
+## V8 — garment smoothing CI passed
+
+- CL: `c36968c893ba09517995a2ca471e3ab1f43368b9`; run: 50587437715; artifact: 17350217325.
+- Selected `smooth_8`: body overlap 0, mean self overlap 40.9508196721, peak 42, P99 strain 0.0774158566, max strain 0.2107724186, max shift 0.0370434138.
+- Reject smooth_12, smooth_8_fast and smooth_12_fast due to body overlap (12, 12, 52).
+- CI passed; visual acceptance pending. V9 must persist optimized animation, reload and verify metrics, and render video before W.
