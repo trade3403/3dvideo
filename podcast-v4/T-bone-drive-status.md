@@ -90,3 +90,6 @@ CL a127de9fa1d4563595649ee15bec1cacc4857e10; CI 50573587675 success; artifact 17
 
 ## V3 clearance sweep success
 CL 1bb153bd4093b055b543c9af62a730ca330f346a; CI 50576040038 success; artifact 17345359316 available, ZIP not independently inspected. Logs mean/peak for offsets 0:134/134, .002:145/145, .004:175/175, .008:246.918/250, .012:319.148/323, .016:269.098/273. No positive global offset improves baseline. Retain V1 source; V4 local nearest-surface correction experiment, signed local normal proxy not robust inside/outside test. No visual or collision acceptance.
+
+## V4 local correction success
+CL 6d951cc3ed9df5a59909d47c7cbda225529ec0f6; CI 50578232974 success; artifact 17346418133 available (ZIP not independently inspected). Logs: baseline 134/134 mean/peak; all four corrected variants 0/0 across 61 frames. Max shifts local_002 .0104039256, local_004 .0124039283, local_008 .0150000134, iterative_004 .0124039335. Select local_002 minimum shift. V5 bake corrected shell into saved mesh animation, reopen and verify zero body/shell triangle overlaps, render three views. No robust containment, self-collision, cloth physics or final visual acceptance yet.
