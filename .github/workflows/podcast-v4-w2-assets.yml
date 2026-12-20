@@ -9,7 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y blender
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python-expr "import numpy; print(numpy.__version__)"
       - run: blender -b --factory-startup --python-exit-code 1 --python podcast-v4/soma_w2_assets.py -- --root w2-fixtures --fixture
       - uses: actions/upload-artifact@v4
         with:
