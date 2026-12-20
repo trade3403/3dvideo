@@ -123,3 +123,7 @@ CL `4aef8ebebd9bed11409feae0d350739555470f36`; CI 50589834959; artifact 17351132
 ## W2 — external GLB intake CI passed
 
 CL `bbf90acc34cf4b254d081d418053c17e0883af47`; CI 50593885032; artifact 17353280360. Logs confirm Alex and Emma synthetic fixtures each 1984 vertices, one mesh, UV/material and digest validation passed, bad digest rejected. HD acceptance false; real assets absent. W3 implement external asset package entrypoint and readiness audit; no synthetic substitution. Production unchanged.
+
+## W3 — external asset readiness self-test passed
+
+CL `056b78eb47878d6d950a6d43026b28a4050edc71`; CI 50596307313; artifact 17353394068. Logs confirm synthetic_rejection=true, status=blocked_missing_real_assets, hd_acceptance=false. Real asset audit not exercised. W4 develop explicit bone mapping validation using synthetic rigs, not actual character acceptance. Production unchanged.
