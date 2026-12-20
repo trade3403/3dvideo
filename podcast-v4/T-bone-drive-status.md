@@ -139,3 +139,7 @@ CL `e3291a3a48f8429d6ead4266a2f8c4968769db11`; CI 50601068952; artifact 17355946
 ## W6 — rest basis conversion fixture CI passed
 
 CL `d838e69b5a3395965504d53f6a77ade87cc0c8c3`; CI 50603561955; artifact 17356542337. 61 frames, maximum basis vector error 3.674277068954096e-7 vs naive 0.8321803670040905; threshold 1e-5 passed. Single synthetic bone, aligned armature object spaces; HD acceptance false. W7 hierarchical orientation transfer fixture. Real assets missing; production unchanged.
+
+## W7 — hierarchical rotation replay fixture CI passed
+
+CL `4fe2ef43ba9cf4b4cee5a2b31b0d03521b2287c1`; CI 50606082496; artifact 17358206281. 61 frames, 3 bones, maximum hierarchy replay error 5.405651672845201e-7 below 1e-5. Synthetic only; HD acceptance false. W8 verify evaluated mesh deformation against linear blend skinning reference. Real assets missing; production unchanged.
