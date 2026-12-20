@@ -147,3 +147,7 @@ CL `4fe2ef43ba9cf4b4cee5a2b31b0d03521b2287c1`; CI 50606082496; artifact 17358206
 ## W8 — skin deformation replay fixture CI passed
 
 CL `75d2a3c3786a95e7461332abb5732aac875913bc`; CI 50607243598; artifact 17358645768. 61 frames, 10 vertices, maximum skin error 1.3328003749250113e-7, maximum motion 1.2740532638377828. Synthetic only; HD acceptance false. W9 integrate external package audit with isolated character scene assembly; real assets remain missing. Production unchanged.
+
+## W9 — isolated dual character assembly fixture CI passed
+
+CL `368c6983a651f2a2359630b26c8ef5765678d585`; CI 50608671237; artifact 17359390487. Alex and Emma each one synthetic imported object; provenance rejection and collection positioning passed. HD acceptance false; real assets missing. W1–W9 fixture CI complete, not real asset acceptance. X1 implement isolated MuseTalk audio/frame job contract; no production changes.
