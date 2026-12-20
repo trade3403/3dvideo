@@ -115,3 +115,7 @@ CL f648773178217767d409fca1a5f0afd66b3b543e; CI 50585144839 success; artifact 17
 ## V9 — optimized garment replay CI passed
 
 CL `fcb92e400e46d560f554af845b065f34044b90de`; run 50589265483; artifact 17350494857 (45826108 bytes). Replay metrics: {"frames":61,"body":0,"mean":40.950819672131146,"peak":42,"p99":0.07741585661815455,"max":0.21077254583754712,"error":1.862645149230957e-9}. Three-view render/encode and upload passed. Visual inspection pending; W asset preflight may proceed without claiming visual acceptance.
+
+## W1 — HD asset inventory CI passed
+
+CL `4aef8ebebd9bed11409feae0d350739555470f36`; CI 50589834959; artifact 17351132913. No tracked model/image candidates in scanned extensions; Alex and Emma lists empty. SOMA 18056 vertices, V9 shell 1527; neither has UV or materials. HD acceptance false. W2 implement explicit external asset intake and validation, test with synthetic fixtures only; actual licensed assets required. Production unchanged.
