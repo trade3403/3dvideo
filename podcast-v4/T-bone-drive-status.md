@@ -171,3 +171,7 @@ CL `6eb97f2be15eb783223ec7ef4ff74fea433e632a`; CI 50618997079; artifact 17363431
 ## X5 — dual video assembly CI passed
 
 CL `93f81ca6db5877d00335e145c2d9fef4bc3cb3a5`; CI 50621539846; artifact 17364241426. Synthetic 60-frame 128x64 assembly, speaker replacement, audio and two subtitle tracks passed. X4 blend not integrated; no real inference or HD acceptance. X6 GPU runtime preflight and explicit external worker configuration. Real assets missing; production unchanged.
+
+## X6 — GPU runtime gate CI passed
+
+CL `0e8318f4ebc071eff06b5da32ae6402cf11f6bd5`; CI 50624217050. Missing runtime, empty manifest and invalid digest rejected. CPU negative tests only; no CUDA or real inference acceptance. X7 external MuseTalk v1.5 CLI adapter. Production unchanged.
