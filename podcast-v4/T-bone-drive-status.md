@@ -99,3 +99,6 @@ CL 9376130378ff897ac2d6c343552c7113d2f52145; CI 50580553927 success; artifact 17
 
 ## V6 garment audit success
 CL 8d923c7d8eca26c247000af00bc1167ef6be1eeb; CI 50582897172 success; artifact 17348582191 available (ZIP not independently inspected). Logs maxima: body overlap 0, self overlap 88, negative signed proxy 0, boundary edges 192, nonmanifold edges 0, strain P99 .2275783, max .9601415. Reported min_signed_proxy maximum .0019999947 is not global minimum. V7 test constrained smoothing with body clearance reprojection; retain baseline and compare self-overlap and strain, no final acceptance.
+
+## V7 smoothing audit success
+CL f648773178217767d409fca1a5f0afd66b3b543e; CI 50585144839 success; artifact 17349596576 available (ZIP not independently inspected). Logs baseline mean/peak self 86.163934/88, P99 strain .2275783; smooth_1 85.606557/87, .1833811; smooth_3 82.737705/88, .1332057; smooth_5 67.278689/69, .0910724, max strain .4888001, max shift .02833543. All body overlap zero. V8 sweep stronger smoothing and displacement cap .04 model units, retain smooth_5 reference; no final acceptance.
