@@ -119,3 +119,7 @@ CL `fcb92e400e46d560f554af845b065f34044b90de`; run 50589265483; artifact 1735049
 ## W1 — HD asset inventory CI passed
 
 CL `4aef8ebebd9bed11409feae0d350739555470f36`; CI 50589834959; artifact 17351132913. No tracked model/image candidates in scanned extensions; Alex and Emma lists empty. SOMA 18056 vertices, V9 shell 1527; neither has UV or materials. HD acceptance false. W2 implement explicit external asset intake and validation, test with synthetic fixtures only; actual licensed assets required. Production unchanged.
+
+## W2 — external GLB intake CI passed
+
+CL `bbf90acc34cf4b254d081d418053c17e0883af47`; CI 50593885032; artifact 17353280360. Logs confirm Alex and Emma synthetic fixtures each 1984 vertices, one mesh, UV/material and digest validation passed, bad digest rejected. HD acceptance false; real assets absent. W3 implement external asset package entrypoint and readiness audit; no synthetic substitution. Production unchanged.
