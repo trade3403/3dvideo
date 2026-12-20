@@ -93,3 +93,6 @@ CL 1bb153bd4093b055b543c9af62a730ca330f346a; CI 50576040038 success; artifact 17
 
 ## V4 local correction success
 CL 6d951cc3ed9df5a59909d47c7cbda225529ec0f6; CI 50578232974 success; artifact 17346418133 available (ZIP not independently inspected). Logs: baseline 134/134 mean/peak; all four corrected variants 0/0 across 61 frames. Max shifts local_002 .0104039256, local_004 .0124039283, local_008 .0150000134, iterative_004 .0124039335. Select local_002 minimum shift. V5 bake corrected shell into saved mesh animation, reopen and verify zero body/shell triangle overlaps, render three views. No robust containment, self-collision, cloth physics or final visual acceptance yet.
+
+## V5 corrected garment replay success
+CL 9376130378ff897ac2d6c343552c7113d2f52145; CI 50580553927 success; artifact 17346978084 downloaded and inspected, 188 entries. Audit max replay error 1.862645149230957e-9, 61/61 zero body-shell overlap frames. Contact sheet frames 1,21,41,61 three views shows blue fitted shell, jagged neckline/hem and shoulder edges, modest gestures. V6 audit shell self-overlap, local signed clearance, edge strain and boundary topology; not final clothing or physics acceptance.
