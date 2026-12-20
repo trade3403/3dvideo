@@ -167,3 +167,7 @@ CL `c93d53be3966e501fe2f0682a839108678042d6d`; CI 50616351956; artifact 17362395
 ## X4 — spatial temporal blending CI passed
 
 CL `6eb97f2be15eb783223ec7ef4ff74fea433e632a`; CI 50618997079; artifact 17363431088. Two tests passed, spatial alpha, temporal boundaries, background preservation and invalid masks. Synthetic only, no real inference or HD acceptance. X5 integrate speaker clips into full timeline with audio and subtitle tracks. Real assets missing; production unchanged.
+
+## X5 — dual video assembly CI passed
+
+CL `93f81ca6db5877d00335e145c2d9fef4bc3cb3a5`; CI 50621539846; artifact 17364241426. Synthetic 60-frame 128x64 assembly, speaker replacement, audio and two subtitle tracks passed. X4 blend not integrated; no real inference or HD acceptance. X6 GPU runtime preflight and explicit external worker configuration. Real assets missing; production unchanged.
