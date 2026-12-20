@@ -1,0 +1,18 @@
+name: Podcast V4 W3 external asset readiness
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/soma_w3_assets.py, .github/workflows/podcast-v4-w3-assets.yml]
+  workflow_dispatch:
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y blender python3-numpy
+      - run: blender -b --factory-startup --python-exit-code 1 --python-expr "import sys; sys.path.insert(0, 'podcast-v4')" --python podcast-v4/soma_w3_assets.py -- --root w3-input --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-w3-assets
+          path: w3-output
+          if-no-files-found: error
