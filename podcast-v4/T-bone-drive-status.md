@@ -84,3 +84,6 @@ CL d8215f6222f156fe0afc1a5558f2e767116d3f61; CI 50503158280 success; artifact 17
 
 ## V1 garment binding success
 CL f074ed8cffad8055b0c7bf61e50c1680d9310827; CI 50571374257 success; artifact 17343900880 available. CI logs: shell 1527 vertices, 2866 faces, maximum displacement .033988583795021114 model units; saved binding replay 61 frames passed. ZIP not independently inspected. V2 render and body/shell BVH intersection diagnostics; no cloth simulation or final visual acceptance.
+
+## V2 garment replay success
+CL a127de9fa1d4563595649ee15bec1cacc4857e10; CI 50573587675 success; artifact 17345355325 downloaded and inspected, 187 files (183 PNG, 3 MP4, audit). All 61 frames 134 overlap pairs; first/last 72 intersecting garment triangles, mean unsigned distance .013209108. Contact sheet frames 1,21,41,61 shows blue torso shell follows body, jagged hem and shoulder boundary; not tailored clothing. V3 test normal offset variants against V2 baseline, no final visual/collision acceptance.
