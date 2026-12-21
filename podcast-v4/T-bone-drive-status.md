@@ -199,3 +199,7 @@ CL `4c0bd61d79cc9fa48f6ccbb06702b771ec395648`; CI 50727634450; artifact 17407226
 ## X12 — 60-second dual timeline CI passed
 
 CL `f8af1486a80b4be357fff50d6b3ef5d11f532d99`; CI 50730750345; artifact 17408168511. Synthetic 128x64, 1800 frames, 30fps, three long turns, listener and boundary checks, silent audio and two subtitle tracks passed. No real inference or HD acceptance. X13 short 1920x1080 synthetic performance benchmark with resource audit; full 60-second HD remains pending. Production unchanged.
+
+## X13 — short HD synthetic benchmark CI passed
+
+CL `7de106d894083abfe3ff54e06d5045470cae7ff4`; CI 50733907168; artifact 17409209882. 1920x1080, 90 frames, 30fps, 3s. Assembly 10.369s, total 12.699s, Python and child reported peak RSS each 1010048 KiB (not additive process-tree peak). Pixel and stream checks passed. Synthetic only, no inference or visual HD acceptance. X14 1800-frame HD stress test with sampled disk usage. Production unchanged.
