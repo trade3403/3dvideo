@@ -235,3 +235,7 @@ CL `89de64f072afc3a968bd67edd48a19b1adb1e8db`; CI 50786150661 passed. Real FFmpe
 ## X21 — local config contract CI passed
 
 CL `1a74972cc481ec0312843763fad6f97b82a5c725`; CI 50790746088 passed. Explicit model paths and local SHA256 inventory contract passed; no actual GPU or model authenticity verification. Next: run X18/X21/X20 on existing server, not another synthetic stage. RTX 3060 Laptop 6 GiB, existing cache `/data/podcast-demo-cache/deploy-49772008745-1`; actual runtime and candidate quality pending.
+
+## X22 — local orchestration contract CI passed
+
+CL `a44cb72325caa4955bd7508fe343a8e5a86ed0c8`; CI 50808926720 passed. Unified local config/smoke publication tested with mocks; real GPU remains pending. Next X23 configurable worker timeout for slow GPU inference.
