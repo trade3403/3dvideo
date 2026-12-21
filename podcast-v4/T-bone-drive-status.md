@@ -195,3 +195,7 @@ CL `123b0ca56c8be24ebc10caeb1fa2bdc5ee56de7b`; CI 50724416744; artifact 17405394
 ## X11 — disk-backed video blend CI passed
 
 CL `4c0bd61d79cc9fa48f6ccbb06702b771ec395648`; CI 50727634450; artifact 17407226935. 330-frame 64x64 synthetic clip, chunk continuity and invalid mask failure isolation passed. No HD or GPU acceptance. X12 integrate long clips into 1800-frame dual timeline. Production unchanged.
+
+## X12 — 60-second dual timeline CI passed
+
+CL `f8af1486a80b4be357fff50d6b3ef5d11f532d99`; CI 50730750345; artifact 17408168511. Synthetic 128x64, 1800 frames, 30fps, three long turns, listener and boundary checks, silent audio and two subtitle tracks passed. No real inference or HD acceptance. X13 short 1920x1080 synthetic performance benchmark with resource audit; full 60-second HD remains pending. Production unchanged.
