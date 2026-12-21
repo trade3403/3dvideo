@@ -203,3 +203,7 @@ CL `f8af1486a80b4be357fff50d6b3ef5d11f532d99`; CI 50730750345; artifact 17408168
 ## X13 — short HD synthetic benchmark CI passed
 
 CL `7de106d894083abfe3ff54e06d5045470cae7ff4`; CI 50733907168; artifact 17409209882. 1920x1080, 90 frames, 30fps, 3s. Assembly 10.369s, total 12.699s, Python and child reported peak RSS each 1010048 KiB (not additive process-tree peak). Pixel and stream checks passed. Synthetic only, no inference or visual HD acceptance. X14 1800-frame HD stress test with sampled disk usage. Production unchanged.
+
+## X14 — full HD synthetic stress CI passed
+
+CL `81b4cd8b36d2879304fafaeb1a55598d337da286`; CI 50737325771; artifact 17410968358. 1920x1080, 1800 frames, 30fps, 60s. Assembly 219.675s, total 252.563s, reported Python and child peak RSS each 6843128 KiB (not additive), sampled assembly disk delta 5598822400 bytes. Pixel and stream checks passed. Synthetic silent fixture only; no real inference or visual acceptance. X15 GPU dispatch integration; actual runner and licensed assets remain required.
