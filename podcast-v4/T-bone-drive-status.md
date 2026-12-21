@@ -227,3 +227,7 @@ CL `e9e8eea463c8a32e581510e5fc7896932b2e1f95`; CI 50777125840, job 156693951342.
 ## X19 — low-memory contract CI passed
 
 CL `026f0f47b0bff7a2c36d6a26e8ee271dea49483d`; CI 50781750963 passed. Opt-in FP16/batch-one capability gate and X7 regression workflow succeeded. Actual 6 GiB GPU inference remains unverified. X20 provides local short real inference entry point without a Runner.
+
+## X20 — local smoke preparation CI passed
+
+CL `89de64f072afc3a968bd67edd48a19b1adb1e8db`; CI 50786150661 passed. Real FFmpeg preparation with mocked inference and failure isolation. Actual GPU inference pending. Next X21 explicit local model config generation and integrity inventory; no production changes.
