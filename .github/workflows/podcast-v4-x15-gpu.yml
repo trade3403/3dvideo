@@ -1,0 +1,33 @@
+name: Podcast V4 X15 GPU pipeline
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x15_pipeline.py, podcast-v4/test_musetalk_x15.py, .github/workflows/podcast-v4-x15-gpu.yml]
+  workflow_dispatch:
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - run: python podcast-v4/test_musetalk_x15.py
+      - run: python podcast-v4/musetalk_x15_pipeline.py --help
+  gpu:
+    if: github.event_name == 'workflow_dispatch'
+    needs: contract
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          : "${MUSE_X15_CONFIG:?missing GPU config}"
+          : "${MUSE_X15_MANIFEST:?missing input manifest}"
+          python3 podcast-v4/musetalk_x15_pipeline.py --config "$MUSE_X15_CONFIG" --manifest "$MUSE_X15_MANIFEST" --output "x15-output-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: podcast-v4-x15-gpu
+          path: x15-output-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
