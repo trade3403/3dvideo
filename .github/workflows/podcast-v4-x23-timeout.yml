@@ -1,0 +1,16 @@
+name: Podcast V4 X23 worker timeout
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x3_dispatch.py, podcast-v4/musetalk_x15_pipeline.py, podcast-v4/test_musetalk_x23.py, .github/workflows/podcast-v4-x23-timeout.yml]
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - run: python podcast-v4/test_musetalk_x23.py
+      - run: python podcast-v4/test_musetalk_x15.py
