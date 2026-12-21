@@ -5,7 +5,7 @@ from musetalk_x2_worker import run_worker
 
 def preflight(config):
     root=Path(config["root"]).resolve()
-    python=Path(config["python"]).resolve()
+    python=Path(config["python"]).absolute()
     worker=(root/config["worker"]).resolve()
     if not python.is_file() or not worker.is_file() or not worker.is_relative_to(root):
         raise ValueError("missing runtime or worker")
