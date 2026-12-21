@@ -231,3 +231,7 @@ CL `026f0f47b0bff7a2c36d6a26e8ee271dea49483d`; CI 50781750963 passed. Opt-in FP1
 ## X20 — local smoke preparation CI passed
 
 CL `89de64f072afc3a968bd67edd48a19b1adb1e8db`; CI 50786150661 passed. Real FFmpeg preparation with mocked inference and failure isolation. Actual GPU inference pending. Next X21 explicit local model config generation and integrity inventory; no production changes.
+
+## X21 — local config contract CI passed
+
+CL `1a74972cc481ec0312843763fad6f97b82a5c725`; CI 50790746088 passed. Explicit model paths and local SHA256 inventory contract passed; no actual GPU or model authenticity verification. Next: run X18/X21/X20 on existing server, not another synthetic stage. RTX 3060 Laptop 6 GiB, existing cache `/data/podcast-demo-cache/deploy-49772008745-1`; actual runtime and candidate quality pending.
