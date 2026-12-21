@@ -211,3 +211,7 @@ CL `81b4cd8b36d2879304fafaeb1a55598d337da286`; CI 50737325771; artifact 17410968
 ## X15 — GPU pipeline contract CI passed
 
 CL `bdf9a191fa7b997be9d7613283bc033370eef175`; CI 50740692174; contract job 156574945617 passed missing-input protection and CLI help. GPU job 156575032174 skipped on push; real inference remains unverified. Manual dispatch requires self-hosted Linux GPU runner and MUSE_X15_CONFIG/MUSE_X15_MANIFEST. X16 validates real-source input manifest and provenance before GPU dispatch. No visual acceptance.
+
+## X16 — real-source intake contract CI passed
+
+CL `6331ee084b592c143df3ee73c89e54dbaf6ec63e`; CI 50744238558. Negative manifest tests passed; real intake not executed on push. Actual assets, GPU inference and visual acceptance remain pending. X16 gate is standalone and not enforced by X15 yet.
