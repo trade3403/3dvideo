@@ -11,6 +11,8 @@ from musetalk_x2_worker import probe
 def pipeline(config,manifest,output):
     config=Path(config).resolve();manifest=Path(manifest).resolve();output=Path(output).resolve()
     cfg=json.loads(config.read_text());m=json.loads(manifest.read_text())
+    worker_timeout=cfg.get("worker_timeout",2100)
+    if type(worker_timeout) is not int or not 1<=worker_timeout<=3600:raise ValueError("invalid worker timeout")
     if output.exists():raise ValueError("existing output")
     def path(x):return (manifest.parent/x).resolve()
     videos={k:path(v) for k,v in m["videos"].items()}
@@ -26,7 +28,7 @@ def pipeline(config,manifest,output):
         stage=Path(tmp)/"result";stage.mkdir()
         generated=Path(tmp)/"generated"
         with patch.dict(os.environ,{"MUSE_X7_CONFIG":str(config)}):
-            records=dispatch(turns,total,videos,audio,[command[0],str(adapter)],generated)
+            records=dispatch(turns,total,videos,audio,[command[0],str(adapter)],generated,worker_timeout=worker_timeout)
         result=stage/"video.mp4"
         integrate(videos,turns,[generated/j["clip"] for j in records],masks,audio,subs,total,result)
         w,h,fps,n=probe(result)
