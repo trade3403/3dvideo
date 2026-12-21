@@ -239,3 +239,7 @@ CL `1a74972cc481ec0312843763fad6f97b82a5c725`; CI 50790746088 passed. Explicit m
 ## X22 — local orchestration contract CI passed
 
 CL `a44cb72325caa4955bd7508fe343a8e5a86ed0c8`; CI 50808926720 passed. Unified local config/smoke publication tested with mocks; real GPU remains pending. Next X23 configurable worker timeout for slow GPU inference.
+
+## X23 — worker timeout contract CI passed
+
+CL `0ee3f3647389b0566de11bbfa6e0b5770a1f18d2`; CI 50813788800 and regression runs 50813774796, 50813774806, 50813774744, 50813774781, 50813768231, 50813768232, 50813768322 passed. X15 default worker timeout 2100s, bounded 1–3600s; X3 default unchanged. Actual GPU inference pending. Next X24 preserve virtualenv interpreter symlink path.
