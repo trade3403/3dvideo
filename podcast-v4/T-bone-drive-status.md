@@ -191,3 +191,7 @@ CL `1c97cee35b889d4330a3448ccae631005b3990be`; CI 50632408749; artifact 17368179
 ## X10 — bounded chunk blend CI passed
 
 CL `123b0ca56c8be24ebc10caeb1fa2bdc5ee56de7b`; CI 50724416744; artifact 17405394796. Two tests passed: 601-frame equivalence and 1800-frame 32x32 memory-mapped fixture, invalid mask rejection. No HD or GPU acceptance. X11 disk-backed video decode and chunk encode integration. Production unchanged.
+
+## X11 — disk-backed video blend CI passed
+
+CL `4c0bd61d79cc9fa48f6ccbb06702b771ec395648`; CI 50727634450; artifact 17407226935. 330-frame 64x64 synthetic clip, chunk continuity and invalid mask failure isolation passed. No HD or GPU acceptance. X12 integrate long clips into 1800-frame dual timeline. Production unchanged.
