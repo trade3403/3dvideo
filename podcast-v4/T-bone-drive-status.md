@@ -215,3 +215,7 @@ CL `bdf9a191fa7b997be9d7613283bc033370eef175`; CI 50740692174; contract job 1565
 ## X16 — real-source intake contract CI passed
 
 CL `6331ee084b592c143df3ee73c89e54dbaf6ec63e`; CI 50744238558. Negative manifest tests passed; real intake not executed on push. Actual assets, GPU inference and visual acceptance remain pending. X16 gate is standalone and not enforced by X15 yet.
+
+## X17 — gated acceptance contract CI passed
+
+CL `b85dd7f73d49779b92833a1975701f056569ba0b`; CI 50747852895; contract job 156597673857 passed. Real job 156597787784 skipped. No actual GPU or visual acceptance. Next: X18 read-only local runtime and candidate media audit for existing RTX 3060 6 GiB deployment; no production changes.
