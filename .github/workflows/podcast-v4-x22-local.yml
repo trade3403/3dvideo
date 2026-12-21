@@ -1,0 +1,15 @@
+name: Podcast V4 X22 local orchestration
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [podcast-v4/musetalk_x22_local.py, podcast-v4/test_musetalk_x22.py, .github/workflows/podcast-v4-x22-local.yml]
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python podcast-v4/test_musetalk_x22.py
+      - run: python podcast-v4/musetalk_x22_local.py --help
