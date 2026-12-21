@@ -4,7 +4,8 @@ from pathlib import Path
 from musetalk_x1_contract import plan, extract, RATE, SAMPLES_PER_FRAME
 from musetalk_x2_worker import run_worker, probe
 
-def dispatch(turns,total_frames,videos,audio,command,output):
+def dispatch(turns,total_frames,videos,audio,command,output,worker_timeout=600):
+    if type(worker_timeout) is not int or not 1<=worker_timeout<=3600:raise ValueError("invalid worker timeout")
     jobs=plan(turns,total_frames)
     output=Path(output).resolve()
     if output.exists():raise ValueError("output already exists")
@@ -20,7 +21,7 @@ def dispatch(turns,total_frames,videos,audio,command,output):
             subprocess.run(["ffmpeg","-v","error","-y","-i",str(videos[job["speaker"]]),"-vf",f"trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS","-an","-c:v","libx264",str(clip)],check=True,timeout=120)
             extract(audio,job,wav,total_frames)
             name=f"{i:04d}-{job['speaker']}.mp4"
-            run_worker(command,clip,wav,stage/name,end-start)
+            run_worker(command,clip,wav,stage/name,end-start,timeout=worker_timeout)
             job["clip"]=name
         (stage/"jobs.json").write_text(json.dumps(jobs,indent=2))
         stage.rename(output)
