@@ -207,3 +207,7 @@ CL `7de106d894083abfe3ff54e06d5045470cae7ff4`; CI 50733907168; artifact 17409209
 ## X14 — full HD synthetic stress CI passed
 
 CL `81b4cd8b36d2879304fafaeb1a55598d337da286`; CI 50737325771; artifact 17410968358. 1920x1080, 1800 frames, 30fps, 60s. Assembly 219.675s, total 252.563s, reported Python and child peak RSS each 6843128 KiB (not additive), sampled assembly disk delta 5598822400 bytes. Pixel and stream checks passed. Synthetic silent fixture only; no real inference or visual acceptance. X15 GPU dispatch integration; actual runner and licensed assets remain required.
+
+## X15 — GPU pipeline contract CI passed
+
+CL `bdf9a191fa7b997be9d7613283bc033370eef175`; CI 50740692174; contract job 156574945617 passed missing-input protection and CLI help. GPU job 156575032174 skipped on push; real inference remains unverified. Manual dispatch requires self-hosted Linux GPU runner and MUSE_X15_CONFIG/MUSE_X15_MANIFEST. X16 validates real-source input manifest and provenance before GPU dispatch. No visual acceptance.
