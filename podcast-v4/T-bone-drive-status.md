@@ -223,3 +223,7 @@ CL `b85dd7f73d49779b92833a1975701f056569ba0b`; CI 50747852895; contract job 1565
 ## X18 — local runtime audit contract CI passed
 
 CL `e9e8eea463c8a32e581510e5fc7896932b2e1f95`; CI 50777125840, job 156693951342. Mock audit and CLI help passed. Local CUDA and actual media remain unverified. X19 adds opt-in low-memory CLI flags and capability checks; no production changes.
+
+## X19 — low-memory contract CI passed
+
+CL `026f0f47b0bff7a2c36d6a26e8ee271dea49483d`; CI 50781750963 passed. Opt-in FP16/batch-one capability gate and X7 regression workflow succeeded. Actual 6 GiB GPU inference remains unverified. X20 provides local short real inference entry point without a Runner.
