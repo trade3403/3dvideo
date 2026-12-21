@@ -1,0 +1,21 @@
+name: Podcast V4 X26 remote GPU connectivity
+on:
+  push:
+    branches: [experiment/podcast-musetalk-v15]
+    paths: [.github/workflows/podcast-v4-x26-remote.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  remote:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    steps:
+      - name: Read-only remote GPU probe
+        env:
+          TARGET: ${{ vars.PODCAST_GPU_SSH_TARGET }}
+        run: |
+          set -eu
+          : "${TARGET:?Set repository variable PODCAST_GPU_SSH_TARGET to the existing SSH destination}"
+          case "$TARGET" in -*|*[!a-zA-Z0-9_.@:-]*) echo "Invalid SSH destination"; exit 1;; esac
+          ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$TARGET" 'hostname; nvidia-smi; test -x /data/podcast-demo-cache/deploy-49772008745-1/env/bin/python && /data/podcast-demo-cache/deploy-49772008745-1/env/bin/python -c "import torch; assert torch.cuda.is_available(); print(torch.__version__); x=torch.ones((256,256),device=\"cuda\",dtype=torch.float16); print((x@x)[0,0].item())"'
