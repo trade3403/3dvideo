@@ -243,3 +243,7 @@ CL `a44cb72325caa4955bd7508fe343a8e5a86ed0c8`; CI 50808926720 passed. Unified lo
 ## X23 — worker timeout contract CI passed
 
 CL `0ee3f3647389b0566de11bbfa6e0b5770a1f18d2`; CI 50813788800 and regression runs 50813774796, 50813774806, 50813774744, 50813774781, 50813768231, 50813768232, 50813768322 passed. X15 default worker timeout 2100s, bounded 1–3600s; X3 default unchanged. Actual GPU inference pending. Next X24 preserve virtualenv interpreter symlink path.
+
+## X24 — virtualenv interpreter CI passed
+
+CL `2a6a863945876e50849e7f3638155f8ddd4a5a2c`; CI 50818694449 and regressions 50818662208, 50818662207, 50818662696, 50818662157 passed. Real symlink virtualenv with fixture torch; actual CUDA remains unverified. Next verify local smoke output contract and run on server.
