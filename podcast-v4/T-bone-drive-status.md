@@ -247,3 +247,7 @@ CL `0ee3f3647389b0566de11bbfa6e0b5770a1f18d2`; CI 50813788800 and regression run
 ## X24 — virtualenv interpreter CI passed
 
 CL `2a6a863945876e50849e7f3638155f8ddd4a5a2c`; CI 50818694449 and regressions 50818662208, 50818662207, 50818662696, 50818662157 passed. Real symlink virtualenv with fixture torch; actual CUDA remains unverified. Next verify local smoke output contract and run on server.
+
+## X25 — audible preview CI passed
+
+CL `d7ccfe9aabadf8203452752c99a33f119f461295`; CI 50823908220 passed. Synthetic FFmpeg preview mux and digest protection tested. Actual matching source audio, GPU inference and visual acceptance remain pending. Prioritize real server smoke before further feature stages.
